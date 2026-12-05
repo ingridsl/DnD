@@ -2,8 +2,15 @@ export default function Navigation({ activePage }) {
   return (
     <nav className="main-nav" aria-label="Navegação principal">
       <a href="/" aria-current={activePage === "home" ? "page" : undefined}>Início</a>
-      <a href="/monstros" aria-current={activePage === "monsters" ? "page" : undefined}>Monstros</a>
-      <a href="/tipos" aria-current={activePage === "types" ? "page" : undefined}>Tipos</a>
+      <details className="nav-dropdown">
+        <summary className={activePage === "monsters" || activePage === "types" ? "current" : undefined}>
+          Monstros
+        </summary>
+        <div className="nav-dropdown-menu">
+          <a href="/monstros" aria-current={activePage === "monsters" ? "page" : undefined}>Bestiário</a>
+          <a href="/tipos" aria-current={activePage === "types" ? "page" : undefined}>Tipos</a>
+        </div>
+      </details>
       <a href="/atributos" aria-current={activePage === "attributes" ? "page" : undefined}>Atributos</a>
       <details className="nav-dropdown">
         <summary>Gerenciamento de ficha</summary>

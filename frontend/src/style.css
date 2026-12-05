@@ -115,13 +115,15 @@ a {
 }
 
 .nav-dropdown summary:hover,
-.nav-dropdown summary:focus-visible {
+.nav-dropdown summary:focus-visible,
+.nav-dropdown summary.current {
   color: var(--accent);
   outline-color: var(--accent);
 }
 
 .nav-dropdown-menu {
-  min-width: 220px;
+  width: max-content;
+  min-width: 0;
   padding: 6px;
   display: grid;
   position: absolute;
