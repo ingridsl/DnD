@@ -3,11 +3,42 @@ import MonstersPage from "./Monsters.jsx";
 import MonsterTypesPage from "./MonsterTypes.jsx";
 import AttributesPage from "./Attributes.jsx";
 
-const tools = [
-  { number: "01", name: "Calculadora de encontros", description: "Planeje desafios e encontros." },
-  { number: "02", name: "Bestiário de monstros", description: "Pesquise criaturas por nome, tipo, ND e XP." },
-  { number: "03", name: "Ordem de iniciativa", description: "Mantenha o combate em movimento." },
+const availableTools = [
+  {
+    number: "01",
+    name: "Bestiário de monstros",
+    description: "Pesquise criaturas por nome, tipo, ND e XP.",
+    href: "/monstros",
+  },
+  {
+    number: "02",
+    name: "Atributos e perícias",
+    description: "Consulte atributos, perícias bilíngues e dificuldade dos testes.",
+    href: "/atributos",
+  },
 ];
+
+const upcomingTools = [
+  { number: "01", name: "Calculadora de encontros", description: "Planeje desafios e encontros." },
+  { number: "02", name: "Ordem de iniciativa", description: "Mantenha o combate em movimento." },
+];
+
+function ToolGrid({ tools }) {
+  return (
+    <div className="tool-grid">
+      {tools.map((tool) => (
+        <article className="tool-card" key={tool.name}>
+          <span className="tool-number">{tool.number}</span>
+          <h3>
+            {tool.href ? <a href={tool.href}>{tool.name}</a> : tool.name}
+          </h3>
+          <p>{tool.description}</p>
+          <span className="tool-arrow" aria-hidden="true">{tool.href ? "↗" : "◷"}</span>
+        </article>
+      ))}
+    </div>
+  );
+}
 
 export default function App() {
   const [databaseStatus, setDatabaseStatus] = useState("checking");
@@ -77,26 +108,24 @@ export default function App() {
         <div className="hero-rule"><span>✦</span></div>
       </section>
 
-      <section className="tools-section" aria-labelledby="tools-title">
+      <section className="tools-section" aria-labelledby="available-tools-title">
         <div className="section-heading">
           <div>
-            <p className="eyebrow">PREPARE SUA PRÓXIMA SESSÃO</p>
-            <h2 id="tools-title">Ferramentas do mestre</h2>
+            <p className="eyebrow">PRONTAS PARA USAR</p>
+            <h2 id="available-tools-title">Já implementadas</h2>
           </div>
-          <span className="coming-soon">EM BREVE</span>
         </div>
-        <div className="tool-grid">
-          {tools.map((tool) => (
-            <article className="tool-card" key={tool.number}>
-              <span className="tool-number">{tool.number}</span>
-              <h3>
-                {tool.number === "02" ? <a href="/monstros">{tool.name}</a> : tool.name}
-              </h3>
-              <p>{tool.description}</p>
-              <span className="tool-arrow" aria-hidden="true">↗</span>
-            </article>
-          ))}
+        <ToolGrid tools={availableTools} />
+      </section>
+
+      <section className="tools-section upcoming-tools" aria-labelledby="upcoming-tools-title">
+        <div className="section-heading">
+          <div>
+            <p className="eyebrow">NA FILA DE DESENVOLVIMENTO</p>
+            <h2 id="upcoming-tools-title">Virão em breve</h2>
+          </div>
         </div>
+        <ToolGrid tools={upcomingTools} />
       </section>
 
       <footer>

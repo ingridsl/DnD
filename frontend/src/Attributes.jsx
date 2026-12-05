@@ -99,22 +99,6 @@ export default function AttributesPage({ databaseStatus, statusText }) {
         <p className="intro">Consulte os atributos, suas perícias e a dificuldade dos testes.</p>
       </section>
 
-      <section className="reference-section" aria-labelledby="attribute-cheatsheet">
-        <div className="reference-heading">
-          <p className="eyebrow">COLINHA RÁPIDA PARA O MESTRE</p>
-          <h2 id="attribute-cheatsheet">O que cada atributo representa</h2>
-        </div>
-        <div className="attribute-summary-grid">
-          {attributes.map((attribute) => (
-            <article className="attribute-summary-card" key={attribute.abbreviation}>
-              <span>{attribute.abbreviation}</span>
-              <h3>{attribute.name}</h3>
-              <p>{attribute.summary}</p>
-            </article>
-          ))}
-        </div>
-      </section>
-
       <section className="reference-section" aria-labelledby="skills-heading">
         <div className="reference-heading">
           <p className="eyebrow">ATRIBUTOS E EQUIVALÊNCIAS</p>
