@@ -1,6 +1,144 @@
 import { useEffect, useState } from "react";
 
 const pageSize = 50;
+const ndHelpText =
+  "ND (Nível de Desafio) estima a ameaça de uma criatura. Como referência, um monstro de ND X é um desafio adequado para um grupo de quatro personagens de nível X, mas isso não é garantia: tamanho do grupo, recursos, terreno e quantidade de monstros mudam a dificuldade. ND 1/2, 1/4 e 1/8 são abaixo de 1. XP é o valor da criatura; em encontros com vários monstros, considere também o multiplicador do Livro do Mestre.";
+
+function getMissingFields(monster) {
+  const fields = [];
+  if (!monster.name_pt) fields.push("nome em português");
+  if (!monster.type) fields.push("tipo");
+  if (monster.cr == null) fields.push("ND");
+  if (monster.xp == null) fields.push("XP");
+  if (monster.page_en == null) fields.push("página em inglês");
+  if (monster.page_pt == null) fields.push("página em português");
+  return fields;
+}
+
+function EditableCell({ monster, field, label, value, options = [], onSave }) {
+  const [editing, setEditing] = useState(false);
+  const [draft, setDraft] = useState(value == null ? "" : String(value));
+  const [saving, setSaving] = useState(false);
+  const [saveError, setSaveError] = useState("");
+  const isEmpty = value == null || value === "";
+
+  async function save(event) {
+    event.preventDefault();
+    setSaving(true);
+    setSaveError("");
+    try {
+      const savedValue = draft === "" ? null : field === "type" ? draft : Number(draft);
+      await onSave(monster.id, field, savedValue);
+      setEditing(false);
+    } catch (error) {
+      setSaveError(error.message);
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  const inputProps = {
+    "aria-label": label,
+    className: `catalog-edit-input${field === "type" ? "" : " numeric"}`,
+    onChange: (event) => setDraft(event.target.value),
+    value: draft,
+  };
+
+  return editing ? (
+    <form className="cell-edit-form" onSubmit={save}>
+      {field === "type" ? (
+        <select {...inputProps}>
+          <option value="">Selecione</option>
+          {options.map((option) => <option key={option} value={option}>{option}</option>)}
+        </select>
+      ) : (
+        <input
+          {...inputProps}
+          max={field === "cr" ? "30" : undefined}
+          min={field === "cr" || field === "xp" ? "0" : "1"}
+          step={field === "cr" ? "0.125" : "1"}
+          title={field === "cr" ? ndHelpText : undefined}
+          type="number"
+        />
+      )}
+      <button aria-label={`Salvar ${label}`} className="cell-action save" disabled={saving} type="submit">
+        {saving ? "…" : "Salvar"}
+      </button>
+      <button
+        aria-label={`Cancelar edição de ${label}`}
+        className="cell-action cancel"
+        disabled={saving}
+        onClick={() => {
+          setDraft(value == null ? "" : String(value));
+          setEditing(false);
+          setSaveError("");
+        }}
+        type="button"
+      >
+        Cancelar
+      </button>
+      {saveError && <span className="cell-save-error" role="alert">{saveError}</span>}
+    </form>
+  ) : (
+    <span className={`editable-value${isEmpty ? " is-empty" : ""}`}>
+      <span>{isEmpty ? "—" : value}</span>
+      <button
+        aria-label={`${isEmpty ? "Adicionar" : "Editar"} ${label}`}
+        className="edit-pencil"
+        onClick={() => {
+          setDraft(value == null ? "" : String(value));
+          setEditing(true);
+          setSaveError("");
+        }}
+        title={`${isEmpty ? "Adicionar" : "Editar"} ${label}`}
+        type="button"
+      >
+        ✎
+      </button>
+    </span>
+  );
+}
+
+function MonsterRow({ monster, types, onSave }) {
+  const missingFields = getMissingFields(monster);
+  const cells = [
+    ["type", `Tipo de ${monster.name_en}`, monster.type, types],
+    ["cr", `ND de ${monster.name_en}`, monster.cr],
+    ["xp", `XP de ${monster.name_en}`, monster.xp],
+    ["page_en", `Página em inglês de ${monster.name_en}`, monster.page_en],
+    ["page_pt", `Página em português de ${monster.name_en}`, monster.page_pt],
+  ];
+
+  return (
+    <tr>
+      <td className="monster-name-cell">
+        {missingFields.length > 0 && (
+          <span
+            aria-label={`Informações faltando: ${missingFields.join(", ")}`}
+            className="missing-warning"
+            role="img"
+            title={`Informações faltando: ${missingFields.join(", ")}`}
+          >
+            !
+          </span>
+        )}
+        <span>{monster.name_en}</span>
+      </td>
+      <td>{monster.name_pt || "—"}</td>
+      {cells.map(([field, label, value, options]) => (
+        <td key={field}>
+          <EditableCell
+            field={field}
+            label={label}
+            onSave={onSave}
+            options={options}
+            value={value}
+          />
+        </td>
+      ))}
+    </tr>
+  );
+}
 
 function buildUrl(filters, page) {
   const params = new URLSearchParams({ page: String(page), page_size: String(pageSize) });
@@ -22,8 +160,20 @@ export default function MonstersPage({ databaseStatus, statusText }) {
   const [filters, setFilters] = useState({});
   const [page, setPage] = useState(1);
   const [catalog, setCatalog] = useState({ results: [], total: 0, page: 1 });
+  const [types, setTypes] = useState([]);
+  const [typeError, setTypeError] = useState("");
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+
+  useEffect(() => {
+    fetch("/api/monster-types")
+      .then(async (response) => {
+        const data = await response.json();
+        if (!response.ok) throw new Error(data.detail || "Não foi possível carregar os tipos.");
+        setTypes(data.results);
+      })
+      .catch((requestError) => setTypeError(requestError.message));
+  }, []);
 
   useEffect(() => {
     let active = true;
@@ -62,6 +212,25 @@ export default function MonstersPage({ databaseStatus, statusText }) {
     setFilters({ ...form });
   }
 
+  async function saveMonster(monsterId, field, value) {
+    const response = await fetch(`/api/monsters/${monsterId}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ [field]: value }),
+    });
+    const body = await response.json();
+    if (!response.ok) {
+      throw new Error(body.detail || "Não foi possível salvar as alterações.");
+    }
+
+    setCatalog((current) => ({
+      ...current,
+      results: current.results.map((monster) =>
+        monster.id === monsterId ? { ...monster, [field]: value } : monster,
+      ),
+    }));
+  }
+
   const pageCount = Math.max(1, Math.ceil(catalog.total / pageSize));
 
   return (
@@ -74,6 +243,7 @@ export default function MonstersPage({ databaseStatus, statusText }) {
         <nav className="main-nav" aria-label="Navegação principal">
           <a href="/" className="nav-home">Início</a>
           <a href="/monstros" aria-current="page">Monstros</a>
+          <a href="/tipos">Tipos</a>
         </nav>
         <div className={`connection-status ${databaseStatus}`}>
           <span className="status-dot" />
@@ -102,12 +272,14 @@ export default function MonstersPage({ databaseStatus, statusText }) {
           </label>
           <label>
             Tipo
-            <input
+            <select
               name="type"
               onChange={updateForm}
-              placeholder="Ex.: dragão"
               value={form.type}
-            />
+            >
+              <option value="">Todos os tipos</option>
+              {types.map((type) => <option key={type} value={type}>{type}</option>)}
+            </select>
           </label>
           <label>
             ND mínimo
@@ -134,6 +306,7 @@ export default function MonstersPage({ databaseStatus, statusText }) {
         </div>
 
         {error && <p className="catalog-message error-message">{error}</p>}
+        {typeError && <p className="catalog-message error-message">{typeError}</p>}
         {!error && !loading && catalog.total === 0 && (
           <p className="catalog-message">
             Nenhum monstro encontrado. O catálogo começa com dados abertos do SRD 5.1;
@@ -149,7 +322,12 @@ export default function MonstersPage({ databaseStatus, statusText }) {
                   <th scope="col">Nome (EN)</th>
                   <th scope="col">Nome (PT)</th>
                   <th scope="col">Tipo</th>
-                  <th scope="col">ND</th>
+                  <th scope="col">
+                    <span className="nd-help" tabIndex="0">
+                      ND <span aria-hidden="true">ⓘ</span>
+                      <span className="nd-tooltip" role="tooltip">{ndHelpText}</span>
+                    </span>
+                  </th>
                   <th scope="col">XP</th>
                   <th scope="col">Livro (EN)</th>
                   <th scope="col">Livro (PT)</th>
@@ -157,15 +335,7 @@ export default function MonstersPage({ databaseStatus, statusText }) {
               </thead>
               <tbody>
                 {catalog.results.map((monster) => (
-                  <tr key={monster.id}>
-                    <td>{monster.name_en}</td>
-                    <td>{monster.name_pt || "—"}</td>
-                    <td>{monster.type || "—"}</td>
-                    <td>{monster.cr ?? "—"}</td>
-                    <td>{monster.xp == null ? "—" : monster.xp.toLocaleString("pt-BR")}</td>
-                    <td>{monster.page_en || "—"}</td>
-                    <td>{monster.page_pt || "—"}</td>
-                  </tr>
+                  <MonsterRow key={monster.id} monster={monster} onSave={saveMonster} types={types} />
                 ))}
               </tbody>
             </table>

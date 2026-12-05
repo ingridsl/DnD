@@ -38,5 +38,72 @@ class StatusEndpointTests(unittest.TestCase):
         self.assertEqual(raised.exception.status_code, 503)
 
 
+class MonsterUpdateTests(unittest.TestCase):
+    @patch.object(main.pyodbc, "connect")
+    def test_updates_only_the_submitted_fields(self, connect):
+        connection = MagicMock()
+        cursor = MagicMock()
+        connect.return_value.__enter__.return_value = connection
+        connection.cursor.return_value = cursor
+        cursor.rowcount = 1
+
+        result = main.update_monster(
+            7,
+            main.MonsterUpdate(cr=2, page_pt=18),
+        )
+
+        self.assertEqual(result, {"id": 7, "updated": True})
+        cursor.execute.assert_called_once_with(
+            "UPDATE dbo.MonsterCatalog SET ChallengeRating = ?, PagePortuguese = ? WHERE MonsterId = ?",
+            [2.0, 18, 7],
+        )
+        connection.commit.assert_called_once()
+
+    def test_rejects_empty_update(self):
+        with self.assertRaises(HTTPException) as raised:
+            main.update_monster(7, main.MonsterUpdate())
+
+        self.assertEqual(raised.exception.status_code, 400)
+
+    @patch.object(main.pyodbc, "connect")
+    def test_rejects_type_that_is_not_registered(self, connect):
+        connection = MagicMock()
+        cursor = MagicMock()
+        connect.return_value.__enter__.return_value = connection
+        connection.cursor.return_value = cursor
+        cursor.fetchone.return_value = None
+
+        with self.assertRaises(HTTPException) as raised:
+            main.update_monster(7, main.MonsterUpdate.model_validate({"type": "Unlisted"}))
+
+        self.assertEqual(raised.exception.status_code, 400)
+        self.assertEqual(cursor.execute.call_count, 2)
+
+
+class MonsterTypeTests(unittest.TestCase):
+    @patch.object(main.pyodbc, "connect")
+    def test_adds_new_monster_type(self, connect):
+        connection = MagicMock()
+        cursor = MagicMock()
+        connect.return_value.__enter__.return_value = connection
+        connection.cursor.return_value = cursor
+        cursor.fetchone.return_value = None
+
+        result = main.create_monster_type(main.MonsterTypeCreate(name=" Fey "))
+
+        self.assertEqual(result, {"name": "Fey"})
+        self.assertEqual(
+            cursor.execute.call_args_list[-1].args,
+            ("INSERT INTO dbo.MonsterTypes (TypeName) VALUES (?)", ("Fey",)),
+        )
+        connection.commit.assert_called_once()
+
+    def test_rejects_blank_monster_type(self):
+        with self.assertRaises(HTTPException) as raised:
+            main.create_monster_type(main.MonsterTypeCreate(name="   "))
+
+        self.assertEqual(raised.exception.status_code, 400)
+
+
 if __name__ == "__main__":
     unittest.main()

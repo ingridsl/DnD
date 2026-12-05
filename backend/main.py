@@ -6,6 +6,7 @@ import pyodbc
 from dotenv import load_dotenv
 from fastapi import FastAPI, HTTPException, Query
 from fastapi.middleware.cors import CORSMiddleware
+from pydantic import BaseModel, Field
 
 
 load_dotenv(Path(__file__).with_name(".env"))
@@ -18,7 +19,7 @@ app = FastAPI(title="DnD - Mesa do Mestre")
 app.add_middleware(
     CORSMiddleware,
     allow_origins=["http://localhost:5173"],
-    allow_methods=["GET"],
+    allow_methods=["GET", "PATCH", "POST"],
     allow_headers=["*"],
 )
 
@@ -139,3 +140,127 @@ def list_monsters(
         "page": page,
         "page_size": page_size,
     }
+
+
+class MonsterUpdate(BaseModel):
+    creature_type: str | None = Field(default=None, alias="type", max_length=100)
+    cr: float | None = Field(default=None, ge=0, le=30)
+    xp: int | None = Field(default=None, ge=0)
+    page_en: int | None = Field(default=None, ge=1, le=9999)
+    page_pt: int | None = Field(default=None, ge=1, le=9999)
+
+
+class MonsterTypeCreate(BaseModel):
+    name: str = Field(min_length=1, max_length=100)
+
+
+def initialize_monster_types(cursor) -> None:
+    cursor.execute(
+        """
+        IF OBJECT_ID(N'dbo.MonsterTypes', N'U') IS NULL
+            CREATE TABLE dbo.MonsterTypes (
+                TypeName NVARCHAR(100) NOT NULL PRIMARY KEY
+            );
+        INSERT INTO dbo.MonsterTypes (TypeName)
+        SELECT DISTINCT LTRIM(RTRIM(CreatureType))
+        FROM dbo.MonsterCatalog AS catalog
+        WHERE CreatureType IS NOT NULL
+          AND LTRIM(RTRIM(CreatureType)) <> ''
+          AND NOT EXISTS (
+              SELECT 1
+              FROM dbo.MonsterTypes AS available
+              WHERE available.TypeName = LTRIM(RTRIM(catalog.CreatureType))
+          );
+        """
+    )
+
+
+@app.get("/api/monster-types")
+def list_monster_types() -> dict[str, list[str]]:
+    try:
+        with pyodbc.connect(get_connection_string(), timeout=5) as connection:
+            cursor = connection.cursor()
+            initialize_monster_types(cursor)
+            cursor.execute("SELECT TypeName FROM dbo.MonsterTypes ORDER BY TypeName")
+            types = [row.TypeName for row in cursor.fetchall()]
+    except pyodbc.Error as error:
+        logger.exception("Falha ao consultar os tipos de monstros")
+        raise HTTPException(
+            status_code=503,
+            detail="Não foi possível consultar os tipos de monstros.",
+        ) from error
+    return {"results": types}
+
+
+@app.post("/api/monster-types", status_code=201)
+def create_monster_type(monster_type: MonsterTypeCreate) -> dict[str, str]:
+    name = monster_type.name.strip()
+    if not name:
+        raise HTTPException(status_code=400, detail="O nome do tipo não pode ficar vazio.")
+
+    try:
+        with pyodbc.connect(get_connection_string(), timeout=5) as connection:
+            cursor = connection.cursor()
+            initialize_monster_types(cursor)
+            cursor.execute(
+                "SELECT 1 FROM dbo.MonsterTypes WHERE TypeName = ?",
+                (name,),
+            )
+            if cursor.fetchone():
+                raise HTTPException(status_code=409, detail="Esse tipo já está cadastrado.")
+            cursor.execute("INSERT INTO dbo.MonsterTypes (TypeName) VALUES (?)", (name,))
+            connection.commit()
+    except pyodbc.Error as error:
+        logger.exception("Falha ao cadastrar o tipo de monstro")
+        raise HTTPException(
+            status_code=503,
+            detail="Não foi possível cadastrar o tipo de monstro.",
+        ) from error
+    return {"name": name}
+
+
+@app.patch("/api/monsters/{monster_id}")
+def update_monster(monster_id: int, update: MonsterUpdate) -> dict[str, object]:
+    fields = update.model_dump(exclude_unset=True, by_alias=True)
+    if not fields:
+        raise HTTPException(status_code=400, detail="Nenhum campo foi enviado para atualização.")
+
+    column_names = {
+        "type": "CreatureType",
+        "cr": "ChallengeRating",
+        "xp": "Experience",
+        "page_en": "PageEnglish",
+        "page_pt": "PagePortuguese",
+    }
+    assignments = ", ".join(f"{column_names[name]} = ?" for name in fields)
+    parameters = list(fields.values()) + [monster_id]
+
+    try:
+        with pyodbc.connect(get_connection_string(), timeout=5) as connection:
+            cursor = connection.cursor()
+            if fields.get("type") is not None:
+                initialize_monster_types(cursor)
+                cursor.execute(
+                    "SELECT 1 FROM dbo.MonsterTypes WHERE TypeName = ?",
+                    (fields["type"],),
+                )
+                if cursor.fetchone() is None:
+                    raise HTTPException(
+                        status_code=400,
+                        detail="Selecione um tipo cadastrado.",
+                    )
+            cursor.execute(
+                f"UPDATE dbo.MonsterCatalog SET {assignments} WHERE MonsterId = ?",
+                parameters,
+            )
+            if cursor.rowcount == 0:
+                raise HTTPException(status_code=404, detail="Monstro não encontrado.")
+            connection.commit()
+    except pyodbc.Error as error:
+        logger.exception("Falha ao atualizar o monstro %s", monster_id)
+        raise HTTPException(
+            status_code=503,
+            detail="Não foi possível salvar as alterações do monstro.",
+        ) from error
+
+    return {"id": monster_id, "updated": True}

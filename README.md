@@ -61,3 +61,5 @@ python import_index_pairs.py
 ```
 
 O importador faz correspondências pelos nomes e guarda as páginas inglesa e portuguesa separadamente. Pares não confirmados pelo OCR permanecem fora do catálogo para revisão. O SRD e os pares legíveis ainda não equivalem à lista completa do Livro dos Monstros.
+
+Na página `/monstros`, tipo, ND, XP e páginas dos livros são editados individualmente pelo ícone de lápis que aparece ao passar o mouse sobre um valor; campos vazios mostram a ação para preenchê-los. O ícone amarelo à esquerda do nome sinaliza informações ausentes. Passe o mouse sobre `ND` para ver uma explicação resumida. A página `/tipos` permite cadastrar os tipos disponíveis no seletor do bestiário; os tipos existentes no catálogo são adicionados automaticamente à lista.

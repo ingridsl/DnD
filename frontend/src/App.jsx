@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import MonstersPage from "./Monsters.jsx";
+import MonsterTypesPage from "./MonsterTypes.jsx";
 
 const tools = [
   { number: "01", name: "Calculadora de encontros", description: "Planeje desafios e encontros." },
@@ -41,6 +42,9 @@ export default function App() {
   if (window.location.pathname === "/monstros") {
     return <MonstersPage databaseStatus={databaseStatus} statusText={statusText} />;
   }
+  if (window.location.pathname === "/tipos") {
+    return <MonsterTypesPage databaseStatus={databaseStatus} statusText={statusText} />;
+  }
 
   return (
     <main className="page-shell">
@@ -51,6 +55,7 @@ export default function App() {
         </a>
         <nav className="main-nav" aria-label="Navegação principal">
           <a href="/monstros">Monstros</a>
+          <a href="/tipos">Tipos</a>
         </nav>
         <div className={`connection-status ${databaseStatus}`}>
           <span className="status-dot" />
