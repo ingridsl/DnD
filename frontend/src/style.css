@@ -1033,7 +1033,6 @@ footer {
 }
 
 .npc-form input,
-.npc-form select,
 .npc-form textarea {
   width: 100%;
   padding: 10px 12px;
@@ -1044,13 +1043,68 @@ footer {
   font: inherit;
 }
 
-.npc-form :is(input, select, textarea):focus-visible {
+.npc-form :is(input, textarea, .monster-picker button):focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 2px;
 }
 
 .npc-form textarea {
   resize: vertical;
+}
+
+.monster-picker {
+  position: relative;
+  display: grid;
+  gap: 8px;
+  font-size: 0.875rem;
+}
+
+.monster-picker button {
+  width: 100%;
+  padding: 10px 12px;
+  border: 1px solid #504361;
+  border-radius: 2px;
+  background: #100d16;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.monster-picker > button {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.monster-picker-panel {
+  position: absolute;
+  z-index: 2;
+  inset: 100% 0 auto;
+  padding: 8px;
+  border: 1px solid #504361;
+  background: #100d16;
+}
+
+.monster-picker-results {
+  max-height: 240px;
+  overflow: auto;
+  margin-top: 8px;
+}
+
+.monster-picker-results h3 {
+  margin: 8px 12px 4px;
+  color: var(--muted);
+  font-size: 0.8rem;
+}
+
+.monster-picker-results button {
+  border-color: transparent;
+}
+
+.monster-picker-results button:hover,
+.monster-picker-results button:focus-visible {
+  background: #2b2436;
 }
 
 .npc-form-wide,

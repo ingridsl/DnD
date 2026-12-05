@@ -1,3 +1,4 @@
+import argparse
 import json
 import shutil
 import subprocess
@@ -11,7 +12,7 @@ from main import get_connection_string
 OPEN5E_URL = (
     "https://api.open5e.com/v1/monsters/"
     "?document__slug=wotc-srd"
-    "&fields=slug,name,type,cr"
+    "&fields=slug,name,type,cr,armor_class,hit_points"
     "&limit=1000"
 )
 SOURCE_KEY = "SRD 5.1"
@@ -75,7 +76,7 @@ def fetch_monsters() -> list[dict[str, object]]:
     return results
 
 
-def import_monsters() -> int:
+def import_monsters(combat_only: bool = False) -> int:
     monsters = fetch_monsters()
     with pyodbc.connect(get_connection_string(), timeout=10) as connection:
         cursor = connection.cursor()
@@ -106,7 +107,30 @@ def import_monsters() -> int:
             """
         )
 
+        cursor.execute(
+            """
+            IF COL_LENGTH(N'dbo.MonsterCatalog', N'ArmorClass') IS NULL
+                ALTER TABLE dbo.MonsterCatalog ADD ArmorClass INT NULL;
+            IF COL_LENGTH(N'dbo.MonsterCatalog', N'HitPoints') IS NULL
+                ALTER TABLE dbo.MonsterCatalog ADD HitPoints INT NULL;
+            """
+        )
+
+        updated = 0
         for monster in monsters:
+            armor_class = monster["armor_class"]
+            hit_points = monster["hit_points"]
+            if combat_only:
+                cursor.execute(
+                    """
+                    UPDATE dbo.MonsterCatalog SET ArmorClass = ?, HitPoints = ?
+                    WHERE SourceKey = ? AND SourceSlug = ?
+                    """,
+                    (armor_class, hit_points, SOURCE_KEY, monster["slug"]),
+                )
+                updated += cursor.rowcount
+                continue
+
             challenge_rating = Decimal(str(monster["cr"]))
             experience = XP_BY_CR.get(challenge_rating)
             if experience is None:
@@ -120,6 +144,8 @@ def import_monsters() -> int:
                 challenge_rating,
                 experience,
                 SOURCE_URL,
+                armor_class,
+                hit_points,
                 SOURCE_KEY,
                 monster["slug"],
             )
@@ -127,7 +153,7 @@ def import_monsters() -> int:
                 """
                 UPDATE dbo.MonsterCatalog
                 SET NameEnglish = ?, CreatureType = ?, ChallengeRating = ?,
-                    Experience = ?, SourceUrl = ?
+                    Experience = ?, SourceUrl = ?, ArmorClass = ?, HitPoints = ?
                 WHERE SourceKey = ? AND SourceSlug = ?
                 """,
                 values,
@@ -137,8 +163,8 @@ def import_monsters() -> int:
                     """
                     INSERT INTO dbo.MonsterCatalog (
                         SourceKey, SourceSlug, NameEnglish, CreatureType,
-                        ChallengeRating, Experience, SourceUrl
-                    ) VALUES (?, ?, ?, ?, ?, ?, ?)
+                        ChallengeRating, Experience, SourceUrl, ArmorClass, HitPoints
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
                     """,
                     (
                         SOURCE_KEY,
@@ -148,12 +174,17 @@ def import_monsters() -> int:
                         challenge_rating,
                         experience,
                         SOURCE_URL,
+                        armor_class,
+                        hit_points,
                     ),
                 )
 
         connection.commit()
-    return len(monsters)
+    return updated if combat_only else len(monsters)
 
 
 if __name__ == "__main__":
-    print(f"{import_monsters()} monstros do SRD 5.1 importados/atualizados.")
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--combat-only", action="store_true")
+    args = parser.parse_args()
+    print(f"{import_monsters(combat_only=args.combat_only)} monstros do SRD 5.1 importados/atualizados.")

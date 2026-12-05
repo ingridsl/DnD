@@ -77,6 +77,7 @@ def list_monsters(
     ] = Query(default="name_en"),
     sort_direction: Literal["asc", "desc"] = Query(default="asc"),
     incomplete_only: bool = False,
+    include_combat: bool = False,
 ) -> dict[str, object]:
     filters = []
     parameters: list[object] = []
@@ -130,10 +131,22 @@ def list_monsters(
             )
             total = cursor.fetchone()[0]
 
+            combat_columns = ""
+            if include_combat:
+                cursor.execute(
+                    "SELECT COL_LENGTH(N'dbo.MonsterCatalog', N'ArmorClass'), "
+                    "COL_LENGTH(N'dbo.MonsterCatalog', N'HitPoints')"
+                )
+                armor_column, hp_column = cursor.fetchone()
+                combat_columns = (
+                    (", ArmorClass" if armor_column else ", NULL AS ArmorClass")
+                    + (", HitPoints" if hp_column else ", NULL AS HitPoints")
+                )
+
             offset = (page - 1) * page_size
             cursor.execute(
                 "SELECT MonsterId, NameEnglish, NamePortuguese, CreatureType, "
-                "ChallengeRating, Experience, PageEnglish, PagePortuguese, SourceKey "
+                f"ChallengeRating, Experience, PageEnglish, PagePortuguese, SourceKey{combat_columns} "
                 f"FROM dbo.MonsterCatalog{where_clause} "
                 f"ORDER BY CASE WHEN {sort_column} IS NULL THEN 1 ELSE 0 END ASC, "
                 f"{sort_column} {sort_direction.upper()}{sort_tie_breaker}, MonsterId ASC "
@@ -151,6 +164,10 @@ def list_monsters(
                     "page_en": row.PageEnglish,
                     "page_pt": row.PagePortuguese,
                     "source": row.SourceKey,
+                    **(
+                        {"armor_class": row.ArmorClass, "hit_points": row.HitPoints}
+                        if include_combat else {}
+                    ),
                 }
                 for row in cursor.fetchall()
             ]

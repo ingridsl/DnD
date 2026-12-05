@@ -14,11 +14,109 @@ const sheetPages = {
 
 async function loadBestiaryPage(page, signal) {
   const response = await fetch(
-    `/api/monsters?page=${page}&page_size=100&sort_by=name_en`,
+    `/api/monsters?page=${page}&page_size=100&sort_by=name_en&include_combat=true`,
     { signal },
   );
   if (!response.ok) throw new Error();
   return response.json();
+}
+
+function normalizeName(name) {
+  return (name ?? "").normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
+}
+
+function MonsterPicker({ groups, status, selected, onSelect }) {
+  const [open, setOpen] = useState(false);
+  const [query, setQuery] = useState("");
+  const button = useRef(null);
+  const search = useRef(null);
+  const term = normalizeName(query.trim());
+  const matches = groups.map(([type, monsters]) => [
+    type,
+    monsters.filter(({ name_en, name_pt }) =>
+      normalizeName(name_en).includes(term) || normalizeName(name_pt).includes(term),
+    ),
+  ]).filter(([, monsters]) => monsters.length);
+
+  useEffect(() => {
+    if (open) search.current?.focus();
+  }, [open]);
+
+  function close() {
+    setOpen(false);
+    button.current?.focus();
+  }
+
+  function choose(monster) {
+    onSelect(monster);
+    close();
+  }
+
+  const placeholder = {
+    loading: "Carregando monstros...",
+    ready: "Selecione um monstro",
+    empty: "Nenhum monstro disponível",
+    error: "Não foi possível carregar o Bestiário",
+  }[status];
+
+  return (
+    <div
+      className="npc-form-wide monster-picker"
+      onBlur={(event) => {
+        if (!event.currentTarget.contains(event.relatedTarget)) setOpen(false);
+      }}
+      onKeyDown={(event) => {
+        if (event.key === "Escape" && open) close();
+      }}
+    >
+      <span id="monster-picker-label">Importar do Bestiário</span>
+      <button
+        aria-expanded={open}
+        aria-controls={open ? "monster-picker-panel" : undefined}
+        aria-labelledby="monster-picker-label monster-picker-value"
+        disabled={status !== "ready"}
+        onClick={() => {
+          setQuery("");
+          setOpen(!open);
+        }}
+        ref={button}
+        type="button"
+      >
+        <span id="monster-picker-value">{selected?.label ?? placeholder}</span>
+        <span aria-hidden="true">&#9662;</span>
+      </button>
+      {open && (
+        <div className="monster-picker-panel" id="monster-picker-panel">
+          <input
+            aria-label="Buscar monstro pelo nome"
+            onChange={(event) => setQuery(event.target.value)}
+            onKeyDown={(event) => {
+              if (event.key !== "Enter") return;
+              event.preventDefault();
+              if (matches.length) choose(matches[0][1][0]);
+            }}
+            placeholder="Nome em português ou inglês"
+            ref={search}
+            type="search"
+            value={query}
+          />
+          <div className="monster-picker-results">
+            {matches.length === 0 && <p role="status">Nenhum monstro encontrado.</p>}
+            {matches.map(([type, monsters]) => (
+              <section aria-label={type || "Sem tipo"} key={type}>
+                <h3>{type || "Sem tipo"}</h3>
+                {monsters.map((monster) => (
+                  <button key={monster.id} onClick={() => choose(monster)} type="button">
+                    {monster.label}
+                  </button>
+                ))}
+              </section>
+            ))}
+          </div>
+        </div>
+      )}
+    </div>
+  );
 }
 
 function NpcSheetForm() {
@@ -26,10 +124,12 @@ function NpcSheetForm() {
   const [error, setError] = useState("");
   const [savedName, setSavedName] = useState("");
   const [monsterGroups, setMonsterGroups] = useState([]);
-  const [monsterId, setMonsterId] = useState("");
+  const [selectedMonster, setSelectedMonster] = useState(null);
   const [catalogStatus, setCatalogStatus] = useState("loading");
   const nameInput = useRef(null);
   const xpInput = useRef(null);
+  const armorInput = useRef(null);
+  const hpInput = useRef(null);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -69,14 +169,12 @@ function NpcSheetForm() {
     return () => controller.abort();
   }, []);
 
-  function importMonster(event) {
-    const monster = monsterGroups.flatMap(([, monsters]) => monsters)
-      .find(({ id }) => String(id) === event.target.value);
-    setMonsterId(event.target.value);
-    if (!monster) return;
-
+  function importMonster(monster) {
     nameInput.current.value = monster.label;
+    armorInput.current.value = monster.armor_class ?? "";
+    hpInput.current.value = monster.hit_points ?? "";
     xpInput.current.value = monster.xp ?? "";
+    setSelectedMonster(monster);
     setSavedName("");
   }
 
@@ -121,7 +219,7 @@ function NpcSheetForm() {
         );
       }
       form.reset();
-      setMonsterId("");
+      setSelectedMonster(null);
       setSavedName(result.name);
     } catch (requestError) {
       setError(requestError.message);
@@ -133,26 +231,12 @@ function NpcSheetForm() {
   return (
     <form className="npc-form" onSubmit={saveSheet}>
       <fieldset disabled={saving}>
-        <label className="npc-form-wide">
-          Importar do Bestiário
-          <select disabled={catalogStatus !== "ready"} value={monsterId} onChange={importMonster}>
-            <option value="">
-              {{
-                loading: "Carregando monstros...",
-                ready: "Selecione um monstro",
-                empty: "Nenhum monstro disponível",
-                error: "Não foi possível carregar o Bestiário",
-              }[catalogStatus]}
-            </option>
-            {monsterGroups.map(([type, monsters]) => (
-              <optgroup key={type} label={type || "Sem tipo"}>
-                {monsters.map((monster) => (
-                  <option key={monster.id} value={monster.id}>{monster.label}</option>
-                ))}
-              </optgroup>
-            ))}
-          </select>
-        </label>
+        <MonsterPicker
+          groups={monsterGroups}
+          status={catalogStatus}
+          selected={selectedMonster}
+          onSelect={importMonster}
+        />
         <label>
           Nome do NPC (obrigatório)
           <input ref={nameInput} name="name" maxLength={100} required />
@@ -167,11 +251,11 @@ function NpcSheetForm() {
         </label>
         <label>
           Classe de armadura (CA)
-          <input name="armor_class" type="number" min={0} max={999} />
+          <input ref={armorInput} name="armor_class" type="number" min={0} max={999} />
         </label>
         <label>
           Pontos de vida (PV)
-          <input name="hit_points" type="number" min={0} max={99999} />
+          <input ref={hpInput} name="hit_points" type="number" min={0} max={99999} />
         </label>
         <label className="npc-form-wide">
           Anotações
