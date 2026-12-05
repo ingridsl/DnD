@@ -1008,3 +1008,66 @@ footer {
     font-size: 8px;
   }
 }
+
+.npc-form {
+  max-width: 720px;
+  padding: clamp(16px, 3vw, 28px);
+  border: 1px solid var(--line);
+  background: rgb(181 137 255 / 3%);
+}
+
+.npc-form fieldset {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.npc-form label {
+  display: grid;
+  gap: 8px;
+  font-size: 0.875rem;
+}
+
+.npc-form input,
+.npc-form select,
+.npc-form textarea {
+  width: 100%;
+  padding: 10px 12px;
+  border: 1px solid #504361;
+  border-radius: 2px;
+  background: #100d16;
+  color: inherit;
+  font: inherit;
+}
+
+.npc-form :is(input, select, textarea):focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.npc-form textarea {
+  resize: vertical;
+}
+
+.npc-form-wide,
+.npc-form .search-button {
+  grid-column: 1 / -1;
+}
+
+.npc-form .search-button {
+  justify-self: start;
+}
+
+.npc-form p {
+  overflow-wrap: anywhere;
+}
+
+@media (max-width: 520px) {
+  .npc-form fieldset {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

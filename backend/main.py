@@ -291,3 +291,84 @@ def update_monster(monster_id: int, update: MonsterUpdate) -> dict[str, object]:
         ) from error
 
     return {"id": monster_id, "updated": True}
+
+
+class NpcSheetCreate(BaseModel):
+    name: str = Field(min_length=1, max_length=100)
+    role: str = Field(default="", max_length=100)
+    location: str = Field(default="", max_length=100)
+    armor_class: int | None = Field(default=None, ge=0, le=999)
+    hit_points: int | None = Field(default=None, ge=0, le=99999)
+    xp: int | None = Field(default=None, ge=0, le=2147483647)
+    notes: str = Field(default="", max_length=2000)
+
+
+def initialize_npc_sheets(cursor) -> None:
+    cursor.execute(
+        """
+        IF COL_LENGTH(N'dbo.NpcSheets', N'Experience') IS NULL
+        BEGIN
+            DECLARE @lock_result INT;
+            EXEC @lock_result = sys.sp_getapplock
+                @Resource = N'dbo.NpcSheets initialization',
+                @LockMode = N'Exclusive',
+                @LockOwner = N'Transaction',
+                @LockTimeout = 5000;
+            IF @lock_result < 0
+                THROW 50001, 'Could not initialize NpcSheets.', 1;
+
+            IF OBJECT_ID(N'dbo.NpcSheets', N'U') IS NULL
+                CREATE TABLE dbo.NpcSheets (
+                    NpcId INT IDENTITY(1,1) PRIMARY KEY,
+                    Name NVARCHAR(100) NOT NULL,
+                    Role NVARCHAR(100) NULL,
+                    Location NVARCHAR(100) NULL,
+                    ArmorClass INT NULL,
+                    HitPoints INT NULL,
+                    Experience INT NULL,
+                    Notes NVARCHAR(2000) NULL
+                );
+            ELSE IF COL_LENGTH(N'dbo.NpcSheets', N'Experience') IS NULL
+                ALTER TABLE dbo.NpcSheets ADD Experience INT NULL;
+        END;
+        """
+    )
+
+
+@app.post("/api/npcs", status_code=201)
+def create_npc_sheet(sheet: NpcSheetCreate) -> dict[str, int | str]:
+    name = sheet.name.strip()
+    if not name:
+        raise HTTPException(status_code=400, detail="Informe o nome do NPC.")
+
+    try:
+        with pyodbc.connect(get_connection_string(), timeout=5) as connection:
+            cursor = connection.cursor()
+            initialize_npc_sheets(cursor)
+            cursor.execute(
+                """
+                INSERT INTO dbo.NpcSheets
+                    (Name, Role, Location, ArmorClass, HitPoints, Experience, Notes)
+                OUTPUT INSERTED.NpcId
+                VALUES (?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    name,
+                    sheet.role.strip() or None,
+                    sheet.location.strip() or None,
+                    sheet.armor_class,
+                    sheet.hit_points,
+                    sheet.xp,
+                    sheet.notes.strip() or None,
+                ),
+            )
+            npc_id = cursor.fetchone()[0]
+            connection.commit()
+    except (pyodbc.Error, RuntimeError) as error:
+        logger.exception("Falha ao salvar a ficha de NPC")
+        raise HTTPException(
+            status_code=503,
+            detail="N?o foi poss?vel salvar a ficha. Tente novamente.",
+        ) from error
+
+    return {"id": npc_id, "name": name}
