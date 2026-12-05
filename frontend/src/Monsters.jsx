@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import Navigation from "./Navigation.jsx";
 
 const pageSize = 50;
 const ndHelpText =
@@ -140,12 +141,35 @@ function MonsterRow({ monster, types, onSave }) {
   );
 }
 
-function buildUrl(filters, page) {
-  const params = new URLSearchParams({ page: String(page), page_size: String(pageSize) });
+function buildUrl(filters, page, sort) {
+  const params = new URLSearchParams({
+    page: String(page),
+    page_size: String(pageSize),
+    sort_by: sort.field,
+    sort_direction: sort.direction,
+  });
   Object.entries(filters).forEach(([key, value]) => {
     if (value !== "") params.set(key, value);
   });
   return `/api/monsters?${params.toString()}`;
+}
+
+function SortHeader({ field, label, sort, onSort, children }) {
+  const isActive = sort.field === field;
+
+  return (
+    <th
+      aria-sort={isActive ? (sort.direction === "asc" ? "ascending" : "descending") : undefined}
+      scope="col"
+    >
+      <button className="sortable-header" onClick={() => onSort(field)} type="button">
+        {children || label}
+        <span aria-hidden="true">
+          {isActive ? (sort.direction === "asc" ? "▲" : "▼") : "↕"}
+        </span>
+      </button>
+    </th>
+  );
 }
 
 export default function MonstersPage({ databaseStatus, statusText }) {
@@ -158,6 +182,7 @@ export default function MonstersPage({ databaseStatus, statusText }) {
     xp_max: "",
   });
   const [filters, setFilters] = useState({});
+  const [sort, setSort] = useState({ field: "name_en", direction: "asc" });
   const [page, setPage] = useState(1);
   const [catalog, setCatalog] = useState({ results: [], total: 0, page: 1 });
   const [types, setTypes] = useState([]);
@@ -180,7 +205,7 @@ export default function MonstersPage({ databaseStatus, statusText }) {
     setLoading(true);
     setError("");
 
-    fetch(buildUrl(filters, page))
+    fetch(buildUrl(filters, page, sort))
       .then(async (response) => {
         if (!response.ok) {
           throw new Error("Não foi possível carregar os monstros do banco.");
@@ -200,7 +225,7 @@ export default function MonstersPage({ databaseStatus, statusText }) {
     return () => {
       active = false;
     };
-  }, [filters, page]);
+  }, [filters, page, sort]);
 
   function updateForm(event) {
     setForm({ ...form, [event.target.name]: event.target.value });
@@ -210,6 +235,14 @@ export default function MonstersPage({ databaseStatus, statusText }) {
     event.preventDefault();
     setPage(1);
     setFilters({ ...form });
+  }
+
+  function sortBy(field) {
+    setPage(1);
+    setSort((current) => ({
+      field,
+      direction: current.field === field && current.direction === "asc" ? "desc" : "asc",
+    }));
   }
 
   async function saveMonster(monsterId, field, value) {
@@ -240,12 +273,7 @@ export default function MonstersPage({ databaseStatus, statusText }) {
           <span className="brand-die" aria-hidden="true">20</span>
           <span>MESA DO MESTRE</span>
         </a>
-        <nav className="main-nav" aria-label="Navegação principal">
-          <a href="/" className="nav-home">Início</a>
-          <a href="/monstros" aria-current="page">Monstros</a>
-          <a href="/tipos">Tipos</a>
-          <a href="/atributos">Atributos</a>
-        </nav>
+        <Navigation activePage="monsters" />
         <div className={`connection-status ${databaseStatus}`}>
           <span className="status-dot" />
           {statusText}
@@ -320,11 +348,11 @@ export default function MonstersPage({ databaseStatus, statusText }) {
             <table className="monster-table">
               <thead>
                 <tr>
-                  <th scope="col">Nome (EN)</th>
-                  <th scope="col">Nome (PT)</th>
-                  <th scope="col">Tipo</th>
-                  <th scope="col">
-                    <span className="nd-help" tabIndex="0" title={ndHelpText}>
+                  <SortHeader field="name_en" label="Nome (EN)" onSort={sortBy} sort={sort} />
+                  <SortHeader field="name_pt" label="Nome (PT)" onSort={sortBy} sort={sort} />
+                  <SortHeader field="type" label="Tipo" onSort={sortBy} sort={sort} />
+                  <SortHeader field="cr" label="ND" onSort={sortBy} sort={sort}>
+                    <span className="nd-help" title={ndHelpText}>
                       ND <span aria-hidden="true">ⓘ</span>
                       <span className="nd-tooltip" role="tooltip">
                         <strong>1 monstro</strong> com ND igual ao nível do grupo costuma ser um desafio moderado para <strong>4 personagens</strong> descansados.
@@ -332,10 +360,10 @@ export default function MonstersPage({ databaseStatus, statusText }) {
                         O ND é uma referência: composição e tamanho do grupo, recursos, terreno e quantidade de monstros alteram a dificuldade. ND 1/2, 1/4 e 1/8 são abaixo de 1.
                       </span>
                     </span>
-                  </th>
-                  <th scope="col">XP</th>
-                  <th scope="col">Livro (EN)</th>
-                  <th scope="col">Livro (PT)</th>
+                  </SortHeader>
+                  <SortHeader field="xp" label="XP" onSort={sortBy} sort={sort} />
+                  <SortHeader field="page_en" label="Livro (EN)" onSort={sortBy} sort={sort} />
+                  <SortHeader field="page_pt" label="Livro (PT)" onSort={sortBy} sort={sort} />
                 </tr>
               </thead>
               <tbody>

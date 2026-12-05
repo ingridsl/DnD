@@ -105,5 +105,64 @@ class MonsterTypeTests(unittest.TestCase):
         self.assertEqual(raised.exception.status_code, 400)
 
 
+class MonsterSortingTests(unittest.TestCase):
+    @patch.object(main, "get_connection_string", return_value="connection")
+    @patch.object(main.pyodbc, "connect")
+    def test_orders_by_selected_column_and_direction(self, connect, _connection_string):
+        connection = MagicMock()
+        cursor = MagicMock()
+        connect.return_value.__enter__.return_value = connection
+        connection.cursor.return_value = cursor
+        cursor.fetchone.return_value = (1,)
+        cursor.fetchall.return_value = []
+
+        main.list_monsters(
+            q="",
+            creature_type="",
+            cr_min=None,
+            cr_max=None,
+            xp_min=None,
+            xp_max=None,
+            page=1,
+            page_size=50,
+            sort_by="xp",
+            sort_direction="desc",
+        )
+
+        query = cursor.execute.call_args_list[-1].args[0]
+        self.assertIn(
+            "ORDER BY CASE WHEN Experience IS NULL THEN 1 ELSE 0 END ASC, "
+            "Experience DESC, NameEnglish ASC, MonsterId ASC",
+            query,
+        )
+
+    @patch.object(main, "get_connection_string", return_value="connection")
+    @patch.object(main.pyodbc, "connect")
+    def test_name_sort_does_not_repeat_the_name_column(self, connect, _connection_string):
+        connection = MagicMock()
+        cursor = MagicMock()
+        connect.return_value.__enter__.return_value = connection
+        connection.cursor.return_value = cursor
+        cursor.fetchone.return_value = (1,)
+        cursor.fetchall.return_value = []
+
+        main.list_monsters(
+            q="",
+            creature_type="",
+            cr_min=None,
+            cr_max=None,
+            xp_min=None,
+            xp_max=None,
+            page=1,
+            page_size=50,
+            sort_by="name_en",
+            sort_direction="asc",
+        )
+
+        query = cursor.execute.call_args_list[-1].args[0]
+        self.assertIn("NameEnglish ASC, MonsterId ASC", query)
+        self.assertNotIn("NameEnglish ASC, NameEnglish ASC", query)
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import Navigation from "./Navigation.jsx";
 
 export default function MonsterTypesPage({ databaseStatus, statusText }) {
   const [types, setTypes] = useState([]);
@@ -49,12 +50,7 @@ export default function MonsterTypesPage({ databaseStatus, statusText }) {
           <span className="brand-die" aria-hidden="true">20</span>
           <span>MESA DO MESTRE</span>
         </a>
-        <nav className="main-nav" aria-label="Navegação principal">
-          <a href="/">Início</a>
-          <a href="/monstros">Monstros</a>
-          <a href="/tipos" aria-current="page">Tipos</a>
-          <a href="/atributos">Atributos</a>
-        </nav>
+        <Navigation activePage="types" />
         <div className={`connection-status ${databaseStatus}`}>
           <span className="status-dot" />
           {statusText}

@@ -1,3 +1,5 @@
+import Navigation from "./Navigation.jsx";
+
 const attributes = [
   {
     name: "Força",
@@ -81,12 +83,7 @@ export default function AttributesPage({ databaseStatus, statusText }) {
           <span className="brand-die" aria-hidden="true">20</span>
           <span>MESA DO MESTRE</span>
         </a>
-        <nav className="main-nav" aria-label="Navegação principal">
-          <a href="/">Início</a>
-          <a href="/monstros">Monstros</a>
-          <a href="/tipos">Tipos</a>
-          <a href="/atributos" aria-current="page">Atributos</a>
-        </nav>
+        <Navigation activePage="attributes" />
         <div className={`connection-status ${databaseStatus}`}>
           <span className="status-dot" />
           {statusText}

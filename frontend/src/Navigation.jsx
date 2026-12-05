@@ -1,0 +1,17 @@
+export default function Navigation({ activePage }) {
+  return (
+    <nav className="main-nav" aria-label="Navegação principal">
+      <a href="/" aria-current={activePage === "home" ? "page" : undefined}>Início</a>
+      <a href="/monstros" aria-current={activePage === "monsters" ? "page" : undefined}>Monstros</a>
+      <a href="/tipos" aria-current={activePage === "types" ? "page" : undefined}>Tipos</a>
+      <a href="/atributos" aria-current={activePage === "attributes" ? "page" : undefined}>Atributos</a>
+      <details className="nav-dropdown">
+        <summary>Gerenciamento de ficha</summary>
+        <div className="nav-dropdown-menu">
+          <a href="/fichas/criar">Criar ficha</a>
+          <a href="/fichas/partida">Gerenciar fichas do jogo atual</a>
+        </div>
+      </details>
+    </nav>
+  );
+}

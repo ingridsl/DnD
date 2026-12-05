@@ -2,6 +2,8 @@ import { useEffect, useState } from "react";
 import MonstersPage from "./Monsters.jsx";
 import MonsterTypesPage from "./MonsterTypes.jsx";
 import AttributesPage from "./Attributes.jsx";
+import Navigation from "./Navigation.jsx";
+import SheetPage from "./SheetPages.jsx";
 
 const availableTools = [
   {
@@ -80,6 +82,12 @@ export default function App() {
   if (window.location.pathname === "/atributos") {
     return <AttributesPage databaseStatus={databaseStatus} statusText={statusText} />;
   }
+  if (window.location.pathname === "/fichas/criar") {
+    return <SheetPage mode="create" databaseStatus={databaseStatus} statusText={statusText} />;
+  }
+  if (window.location.pathname === "/fichas/partida") {
+    return <SheetPage mode="currentGame" databaseStatus={databaseStatus} statusText={statusText} />;
+  }
 
   return (
     <main className="page-shell">
@@ -88,11 +96,7 @@ export default function App() {
           <span className="brand-die" aria-hidden="true">20</span>
           <span>MESA DO MESTRE</span>
         </a>
-        <nav className="main-nav" aria-label="Navegação principal">
-          <a href="/monstros">Monstros</a>
-          <a href="/tipos">Tipos</a>
-          <a href="/atributos">Atributos</a>
-        </nav>
+        <Navigation activePage="home" />
         <div className={`connection-status ${databaseStatus}`}>
           <span className="status-dot" />
           {statusText}

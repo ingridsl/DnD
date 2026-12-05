@@ -1,6 +1,7 @@
 import logging
 import os
 from pathlib import Path
+from typing import Literal
 
 import pyodbc
 from dotenv import load_dotenv
@@ -71,6 +72,10 @@ def list_monsters(
     xp_max: int | None = Query(default=None, ge=0),
     page: int = Query(default=1, ge=1),
     page_size: int = Query(default=50, ge=1, le=100),
+    sort_by: Literal[
+        "name_en", "name_pt", "type", "cr", "xp", "page_en", "page_pt"
+    ] = Query(default="name_en"),
+    sort_direction: Literal["asc", "desc"] = Query(default="asc"),
 ) -> dict[str, object]:
     filters = []
     parameters: list[object] = []
@@ -96,6 +101,17 @@ def list_monsters(
         parameters.append(xp_max)
 
     where_clause = f" WHERE {' AND '.join(filters)}" if filters else ""
+    sort_columns = {
+        "name_en": "NameEnglish",
+        "name_pt": "NamePortuguese",
+        "type": "CreatureType",
+        "cr": "ChallengeRating",
+        "xp": "Experience",
+        "page_en": "PageEnglish",
+        "page_pt": "PagePortuguese",
+    }
+    sort_column = sort_columns[sort_by]
+    sort_tie_breaker = "" if sort_column == "NameEnglish" else ", NameEnglish ASC"
     try:
         with pyodbc.connect(get_connection_string(), timeout=5) as connection:
             cursor = connection.cursor()
@@ -110,7 +126,9 @@ def list_monsters(
                 "SELECT MonsterId, NameEnglish, NamePortuguese, CreatureType, "
                 "ChallengeRating, Experience, PageEnglish, PagePortuguese, SourceKey "
                 f"FROM dbo.MonsterCatalog{where_clause} "
-                "ORDER BY NameEnglish OFFSET ? ROWS FETCH NEXT ? ROWS ONLY",
+                f"ORDER BY CASE WHEN {sort_column} IS NULL THEN 1 ELSE 0 END ASC, "
+                f"{sort_column} {sort_direction.upper()}{sort_tie_breaker}, MonsterId ASC "
+                "OFFSET ? ROWS FETCH NEXT ? ROWS ONLY",
                 parameters + [offset, page_size],
             )
             monsters = [
