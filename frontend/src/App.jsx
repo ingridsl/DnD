@@ -1,0 +1,88 @@
+import { useEffect, useState } from "react";
+
+const tools = [
+  { number: "01", name: "Calculadora de encontros", description: "Planeje desafios e encontros." },
+  { number: "02", name: "Fichas de personagem", description: "Consulte personagens da campanha." },
+  { number: "03", name: "Ordem de iniciativa", description: "Mantenha o combate em movimento." },
+];
+
+export default function App() {
+  const [databaseStatus, setDatabaseStatus] = useState("checking");
+
+  useEffect(() => {
+    let active = true;
+
+    fetch("/api/status")
+      .then((response) => {
+        if (!response.ok) {
+          throw new Error("A API não conseguiu acessar o banco de dados.");
+        }
+        return response.json();
+      })
+      .then(() => {
+        if (active) setDatabaseStatus("connected");
+      })
+      .catch(() => {
+        if (active) setDatabaseStatus("error");
+      });
+
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const statusText = {
+    checking: "Verificando conexão",
+    connected: "Banco conectado",
+    error: "Banco indisponível",
+  }[databaseStatus];
+
+  return (
+    <main className="page-shell">
+      <header className="topbar">
+        <a className="brand" href="/" aria-label="Mesa do Mestre - início">
+          <span className="brand-die" aria-hidden="true">20</span>
+          <span>MESA DO MESTRE</span>
+        </a>
+        <div className={`connection-status ${databaseStatus}`}>
+          <span className="status-dot" />
+          {statusText}
+        </div>
+      </header>
+
+      <section className="hero">
+        <p className="eyebrow"><span /> SUA AVENTURA COMEÇA AQUI</p>
+        <h1>Olá, mestre.</h1>
+        <p className="intro">
+          Menos tempo fazendo contas. Mais tempo contando histórias.
+        </p>
+        <div className="hero-rule"><span>✦</span></div>
+      </section>
+
+      <section className="tools-section" aria-labelledby="tools-title">
+        <div className="section-heading">
+          <div>
+            <p className="eyebrow">PREPARE SUA PRÓXIMA SESSÃO</p>
+            <h2 id="tools-title">Ferramentas do mestre</h2>
+          </div>
+          <span className="coming-soon">EM BREVE</span>
+        </div>
+        <div className="tool-grid">
+          {tools.map((tool) => (
+            <article className="tool-card" key={tool.number}>
+              <span className="tool-number">{tool.number}</span>
+              <h3>{tool.name}</h3>
+              <p>{tool.description}</p>
+              <span className="tool-arrow" aria-hidden="true">↗</span>
+            </article>
+          ))}
+        </div>
+      </section>
+
+      <footer>
+        <span>FEITO PARA QUEM CONDUZ A AVENTURA</span>
+        <span>DnD · MESA DO MESTRE</span>
+      </footer>
+    </main>
+  );
+}
