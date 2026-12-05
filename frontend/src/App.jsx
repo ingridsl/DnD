@@ -1,8 +1,9 @@
 import { useEffect, useState } from "react";
+import MonstersPage from "./Monsters.jsx";
 
 const tools = [
   { number: "01", name: "Calculadora de encontros", description: "Planeje desafios e encontros." },
-  { number: "02", name: "Fichas de personagem", description: "Consulte personagens da campanha." },
+  { number: "02", name: "Bestiário de monstros", description: "Pesquise criaturas por nome, tipo, ND e XP." },
   { number: "03", name: "Ordem de iniciativa", description: "Mantenha o combate em movimento." },
 ];
 
@@ -37,6 +38,10 @@ export default function App() {
     error: "Banco indisponível",
   }[databaseStatus];
 
+  if (window.location.pathname === "/monstros") {
+    return <MonstersPage databaseStatus={databaseStatus} statusText={statusText} />;
+  }
+
   return (
     <main className="page-shell">
       <header className="topbar">
@@ -44,6 +49,9 @@ export default function App() {
           <span className="brand-die" aria-hidden="true">20</span>
           <span>MESA DO MESTRE</span>
         </a>
+        <nav className="main-nav" aria-label="Navegação principal">
+          <a href="/monstros">Monstros</a>
+        </nav>
         <div className={`connection-status ${databaseStatus}`}>
           <span className="status-dot" />
           {statusText}
@@ -71,7 +79,9 @@ export default function App() {
           {tools.map((tool) => (
             <article className="tool-card" key={tool.number}>
               <span className="tool-number">{tool.number}</span>
-              <h3>{tool.name}</h3>
+              <h3>
+                {tool.number === "02" ? <a href="/monstros">{tool.name}</a> : tool.name}
+              </h3>
               <p>{tool.description}</p>
               <span className="tool-arrow" aria-hidden="true">↗</span>
             </article>

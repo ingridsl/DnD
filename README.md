@@ -42,3 +42,22 @@ npm run dev
 ```
 
 Abra `http://localhost:5173`. O Vite encaminha as chamadas `/api` para o backend em `localhost:8000`.
+
+## Catálogo inicial de monstros
+
+Com o ambiente virtual do backend ativado e `backend/.env` configurado, importe o conjunto aberto do SRD 5.1:
+
+```powershell
+cd backend
+python import_srd.py
+```
+
+O importador busca apenas slug, nome em inglês, tipo e nível de desafio da API Open5e; calcula XP pela tabela do SRD e grava esses metadados em `dbo.MonsterCatalog`. A fonte é o SRD 5.1 da Wizards of the Coast, via Open5e; blocos de estatísticas e descrições não são importados.
+
+Para acrescentar os pares de nome/página legíveis do índice compilado pelo usuário, execute também:
+
+```powershell
+python import_index_pairs.py
+```
+
+O importador faz correspondências pelos nomes e guarda as páginas inglesa e portuguesa separadamente. Pares não confirmados pelo OCR permanecem fora do catálogo para revisão. O SRD e os pares legíveis ainda não equivalem à lista completa do Livro dos Monstros.
