@@ -213,7 +213,13 @@ export default function MonstersPage({ databaseStatus, statusText }) {
         return response.json();
       })
       .then((data) => {
-        if (active) setCatalog(data);
+        if (!active) return;
+        const lastPage = Math.max(1, Math.ceil(data.total / pageSize));
+        if (page > lastPage) {
+          setPage(lastPage);
+          return;
+        }
+        setCatalog(data);
       })
       .catch((requestError) => {
         if (active) setError(requestError.message);
@@ -234,7 +240,13 @@ export default function MonstersPage({ databaseStatus, statusText }) {
   function submitSearch(event) {
     event.preventDefault();
     setPage(1);
-    setFilters({ ...form });
+    setFilters((current) => ({ ...form, incomplete_only: current.incomplete_only ?? "" }));
+  }
+
+  function toggleIncompleteOnly(event) {
+    const incompleteOnly = event.target.checked ? "true" : "";
+    setPage(1);
+    setFilters((current) => ({ ...current, incomplete_only: incompleteOnly }));
   }
 
   function sortBy(field) {
@@ -256,6 +268,7 @@ export default function MonstersPage({ databaseStatus, statusText }) {
       throw new Error(body.detail || "Não foi possível salvar as alterações.");
     }
 
+    setFilters((current) => current.incomplete_only ? { ...current } : current);
     setCatalog((current) => ({
       ...current,
       results: current.results.map((monster) =>
@@ -327,6 +340,14 @@ export default function MonstersPage({ databaseStatus, statusText }) {
             <input min="0" name="xp_max" onChange={updateForm} type="number" value={form.xp_max} />
           </label>
           <button className="search-button" type="submit">Buscar monstros</button>
+          <label className="filter-incomplete">
+            <input
+              checked={Boolean(filters.incomplete_only)}
+              onChange={toggleIncompleteOnly}
+              type="checkbox"
+            />
+            Mostrar só incompletos
+          </label>
         </form>
 
         <div className="catalog-summary" aria-live="polite">

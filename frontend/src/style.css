@@ -30,6 +30,39 @@ a {
   color: inherit;
 }
 
+input[type="checkbox"] {
+  appearance: none;
+  display: inline-grid;
+  place-content: center;
+  width: 1rem;
+  height: 1rem;
+  margin: 0;
+  border: 1px solid currentColor;
+  border-radius: 50%;
+  color: var(--accent);
+  vertical-align: middle;
+  cursor: pointer;
+}
+
+input[type="checkbox"]:checked::before {
+  content: "";
+  width: 0.5rem;
+  height: 0.3rem;
+  border: solid currentColor;
+  border-width: 0 0 2px 2px;
+  transform: translateY(-1px) rotate(-45deg);
+}
+
+input[type="checkbox"]:focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: 2px;
+}
+
+input[type="checkbox"]:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
 .page-shell {
   width: min(1120px, calc(100% - 64px));
   min-height: 100vh;
@@ -341,7 +374,15 @@ a {
   font-size: 11px;
 }
 
-.monster-filters input,
+.monster-filters .filter-incomplete {
+  grid-column: 1 / -1;
+  display: flex;
+  align-items: center;
+  width: fit-content;
+  cursor: pointer;
+}
+
+.monster-filters input:not([type="checkbox"]),
 .monster-filters select {
   width: 100%;
   min-width: 0;
@@ -355,7 +396,7 @@ a {
   font: inherit;
 }
 
-.monster-filters input:focus,
+.monster-filters input:not([type="checkbox"]):focus,
 .monster-filters select:focus {
   border-color: var(--accent);
   box-shadow: 0 0 0 2px rgb(173 130 255 / 14%);

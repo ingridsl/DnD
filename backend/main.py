@@ -76,6 +76,7 @@ def list_monsters(
         "name_en", "name_pt", "type", "cr", "xp", "page_en", "page_pt"
     ] = Query(default="name_en"),
     sort_direction: Literal["asc", "desc"] = Query(default="asc"),
+    incomplete_only: bool = False,
 ) -> dict[str, object]:
     filters = []
     parameters: list[object] = []
@@ -99,6 +100,14 @@ def list_monsters(
     if xp_max is not None:
         filters.append("Experience <= ?")
         parameters.append(xp_max)
+
+    if incomplete_only:
+        filters.append(
+            "(NamePortuguese IS NULL OR DATALENGTH(NamePortuguese) = 0 "
+            "OR CreatureType IS NULL OR DATALENGTH(CreatureType) = 0 "
+            "OR ChallengeRating IS NULL OR Experience IS NULL "
+            "OR PageEnglish IS NULL OR PagePortuguese IS NULL)"
+        )
 
     where_clause = f" WHERE {' AND '.join(filters)}" if filters else ""
     sort_columns = {
