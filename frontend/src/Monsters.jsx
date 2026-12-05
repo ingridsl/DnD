@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 
 const pageSize = 50;
 const ndHelpText =
-  "ND (Nível de Desafio) estima a ameaça de uma criatura. Como referência, um monstro de ND X é um desafio adequado para um grupo de quatro personagens de nível X, mas isso não é garantia: tamanho do grupo, recursos, terreno e quantidade de monstros mudam a dificuldade. ND 1/2, 1/4 e 1/8 são abaixo de 1. XP é o valor da criatura; em encontros com vários monstros, considere também o multiplicador do Livro do Mestre.";
+  "1 monstro com ND igual ao nível do grupo costuma ser um desafio moderado para 4 personagens descansados. O ND é uma referência: composição e tamanho do grupo, recursos, terreno e quantidade de monstros alteram a dificuldade. ND 1/2, 1/4 e 1/8 são abaixo de 1. XP é o valor da criatura; em encontros com vários monstros, considere também o multiplicador do Livro do Mestre.";
 
 function getMissingFields(monster) {
   const fields = [];
@@ -244,6 +244,7 @@ export default function MonstersPage({ databaseStatus, statusText }) {
           <a href="/" className="nav-home">Início</a>
           <a href="/monstros" aria-current="page">Monstros</a>
           <a href="/tipos">Tipos</a>
+          <a href="/atributos">Atributos</a>
         </nav>
         <div className={`connection-status ${databaseStatus}`}>
           <span className="status-dot" />
@@ -323,9 +324,13 @@ export default function MonstersPage({ databaseStatus, statusText }) {
                   <th scope="col">Nome (PT)</th>
                   <th scope="col">Tipo</th>
                   <th scope="col">
-                    <span className="nd-help" tabIndex="0">
+                    <span className="nd-help" tabIndex="0" title={ndHelpText}>
                       ND <span aria-hidden="true">ⓘ</span>
-                      <span className="nd-tooltip" role="tooltip">{ndHelpText}</span>
+                      <span className="nd-tooltip" role="tooltip">
+                        <strong>1 monstro</strong> com ND igual ao nível do grupo costuma ser um desafio moderado para <strong>4 personagens</strong> descansados.
+                        <br /><br />
+                        O ND é uma referência: composição e tamanho do grupo, recursos, terreno e quantidade de monstros alteram a dificuldade. ND 1/2, 1/4 e 1/8 são abaixo de 1.
+                      </span>
                     </span>
                   </th>
                   <th scope="col">XP</th>

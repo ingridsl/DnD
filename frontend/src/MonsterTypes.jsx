@@ -53,6 +53,7 @@ export default function MonsterTypesPage({ databaseStatus, statusText }) {
           <a href="/">Início</a>
           <a href="/monstros">Monstros</a>
           <a href="/tipos" aria-current="page">Tipos</a>
+          <a href="/atributos">Atributos</a>
         </nav>
         <div className={`connection-status ${databaseStatus}`}>
           <span className="status-dot" />
