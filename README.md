@@ -26,10 +26,10 @@ Copy-Item .env.example .env
 Edite `backend/.env` com usuário e senha do SQL Server. A API carrega esse arquivo ao iniciar:
 
 ```powershell
-uvicorn main:app --reload
+uvicorn main:app --reload --port 8002
 ```
 
-A API ficará disponível em `http://localhost:8000`. O endpoint `GET /api/status` executa `SELECT 1` e informa o estado da conexão. Se o banco ou as configurações estiverem indisponíveis, responde com HTTP 503.
+A API ficará disponível em `http://localhost:8002`. O endpoint `GET /api/status` executa `SELECT 1` e informa o estado da conexão. Se o banco ou as configurações estiverem indisponíveis, responde com HTTP 503.
 
 ## Configuração do frontend
 
@@ -41,7 +41,7 @@ npm install
 npm run dev
 ```
 
-Abra `http://localhost:5173`. O Vite encaminha as chamadas `/api` para o backend em `localhost:8000`.
+Abra `http://localhost:5173`. O Vite encaminha as chamadas `/api` para o backend em `localhost:8002`.
 
 ## Catálogo inicial de monstros
 
@@ -63,3 +63,7 @@ python import_index_pairs.py
 O importador faz correspondências pelos nomes e guarda as páginas inglesa e portuguesa separadamente. Pares não confirmados pelo OCR permanecem fora do catálogo para revisão. O SRD e os pares legíveis ainda não equivalem à lista completa do Livro dos Monstros.
 
 Na página `/monstros`, clique nos cabeçalhos da tabela para ordenar os resultados. Tipo, ND, XP e páginas dos livros são editados individualmente pelo ícone de lápis que aparece ao passar o mouse sobre um valor; campos vazios mostram a ação para preenchê-los. O ícone amarelo à esquerda do nome sinaliza informações ausentes. Passe o mouse sobre `ND` para ver uma explicação resumida. A página `/tipos` permite cadastrar os tipos disponíveis no seletor do bestiário; os tipos existentes no catálogo são adicionados automaticamente à lista. A página `/atributos` apresenta os atributos, as perícias em português e inglês e uma tabela de dificuldade (CD/DC). No menu `Gerenciamento de ficha`, `/fichas/criar` e `/fichas/partida` são páginas iniciais para os fluxos de ficha, ainda sem funcionalidades.
+
+## Compêndio de feitiços e equipamentos
+
+As páginas `/feiticos`, `/armas` e `/escudos` exibem listas pesquisáveis com dados básicos e links externos nos nomes. A lista de armas indica o atributo para o ataque: Força para ataques corpo a corpo, Destreza para armas à distância e Força ou Destreza para armas com acuidade. O bônus total também depende da proficiência e dos demais valores do personagem. Os feitiços vêm do SRD 5.1 via [Open5e](https://api.open5e.com/v1/spells/?document__slug=wotc-srd); armas e escudos usam os dados das regras de 2014 da [D&D 5e API](https://www.dnd5eapi.co/). O backend consulta essas fontes ao carregar cada catálogo, portanto é necessária conexão à internet. As referências externas podem estar em inglês.

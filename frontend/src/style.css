@@ -735,6 +735,46 @@ input[type="checkbox"]:disabled {
   padding-bottom: 42px;
 }
 
+.reference-catalog {
+  padding-bottom: 18px;
+}
+
+.reference-search {
+  max-width: 430px;
+  display: grid;
+  gap: 8px;
+  color: #b6aec4;
+  font-size: 11px;
+}
+
+.reference-search input {
+  width: 100%;
+  height: 40px;
+  padding: 0 11px;
+  border: 1px solid #342b43;
+  border-radius: 2px;
+  outline: none;
+  color: #f3efff;
+  background: #100d16;
+  font: inherit;
+}
+
+.reference-search input:focus {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 2px rgb(173 130 255 / 14%);
+}
+
+.reference-item-link {
+  color: #eee8ff;
+  text-decoration-color: #80649e;
+  text-underline-offset: 3px;
+}
+
+.reference-item-link:hover,
+.reference-item-link:focus-visible {
+  color: var(--accent);
+}
+
 .reference-heading {
   margin-bottom: 18px;
 }

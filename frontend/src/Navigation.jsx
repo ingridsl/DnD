@@ -13,6 +13,16 @@ export default function Navigation({ activePage }) {
       </details>
       <a href="/atributos" aria-current={activePage === "attributes" ? "page" : undefined}>Atributos</a>
       <details className="nav-dropdown">
+        <summary className={["spells", "weapons", "shields"].includes(activePage) ? "current" : undefined}>
+          Compêndio
+        </summary>
+        <div className="nav-dropdown-menu">
+          <a href="/feiticos" aria-current={activePage === "spells" ? "page" : undefined}>Feitiços</a>
+          <a href="/armas" aria-current={activePage === "weapons" ? "page" : undefined}>Armas</a>
+          <a href="/escudos" aria-current={activePage === "shields" ? "page" : undefined}>Escudos</a>
+        </div>
+      </details>
+      <details className="nav-dropdown">
         <summary>Gerenciamento de ficha</summary>
         <div className="nav-dropdown-menu">
           <a href="/fichas/criar">Criar ficha</a>

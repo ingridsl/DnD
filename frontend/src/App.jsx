@@ -3,6 +3,7 @@ import MonstersPage from "./Monsters.jsx";
 import MonsterTypesPage from "./MonsterTypes.jsx";
 import AttributesPage from "./Attributes.jsx";
 import Navigation from "./Navigation.jsx";
+import ReferenceCatalogPage from "./ReferenceCatalog.jsx";
 import SheetPage from "./SheetPages.jsx";
 
 const availableTools = [
@@ -17,6 +18,18 @@ const availableTools = [
     name: "Atributos e perícias",
     description: "Consulte atributos, perícias bilíngues e dificuldade dos testes.",
     href: "/atributos",
+  },
+  {
+    number: "03",
+    name: "Feitiços do SRD",
+    description: "Pesquise nível, escola, alcance e classes dos feitiços.",
+    href: "/feiticos",
+  },
+  {
+    number: "04",
+    name: "Armas e escudos",
+    description: "Compare dano e dados básicos com acesso à fonte externa.",
+    href: "/armas",
   },
 ];
 
@@ -81,6 +94,20 @@ export default function App() {
   }
   if (window.location.pathname === "/atributos") {
     return <AttributesPage databaseStatus={databaseStatus} statusText={statusText} />;
+  }
+  const referencePages = {
+    "/feiticos": "spells",
+    "/armas": "weapons",
+    "/escudos": "shields",
+  };
+  if (referencePages[window.location.pathname]) {
+    return (
+      <ReferenceCatalogPage
+        kind={referencePages[window.location.pathname]}
+        databaseStatus={databaseStatus}
+        statusText={statusText}
+      />
+    );
   }
   if (window.location.pathname === "/fichas/criar") {
     return <SheetPage mode="create" databaseStatus={databaseStatus} statusText={statusText} />;

@@ -1,7 +1,13 @@
+import json
 import logging
 import os
+import shutil
+import subprocess
+from concurrent.futures import ThreadPoolExecutor
+from functools import lru_cache
 from pathlib import Path
 from typing import Literal
+from urllib.parse import quote
 
 import pyodbc
 from dotenv import load_dotenv
@@ -17,12 +23,149 @@ logger = logging.getLogger(__name__)
 
 app = FastAPI(title="DnD - Mesa do Mestre")
 
+OPEN5E_SPELLS_URL = (
+    "https://api.open5e.com/v1/spells/"
+    "?document__slug=wotc-srd"
+    "&fields=slug,name,level,level_int,school,range,casting_time,duration,components,dnd_class"
+    "&limit=1000"
+)
+DND5E_API_BASE = "https://www.dnd5eapi.co"
+
 app.add_middleware(
     CORSMiddleware,
     allow_origins=["http://localhost:5173"],
     allow_methods=["GET", "PATCH", "POST"],
     allow_headers=["*"],
 )
+
+
+@lru_cache(maxsize=512)
+def _get_external_json(url: str) -> dict[str, object]:
+    curl = shutil.which("curl.exe") or shutil.which("curl")
+    if not curl:
+        raise RuntimeError("Instale o curl para consultar as fontes externas.")
+
+    response = subprocess.run(
+        [curl, "--fail", "--silent", "--show-error", "--max-time", "10", url],
+        capture_output=True,
+        check=True,
+        timeout=12,
+    )
+    payload = json.loads(response.stdout)
+    if not isinstance(payload, dict):
+        raise ValueError("A fonte externa retornou um formato inválido.")
+    return payload
+
+
+def _external_catalog_error(catalog_name: str, error: Exception) -> HTTPException:
+    logger.exception("Falha ao carregar o catálogo externo de %s", catalog_name)
+    return HTTPException(
+        status_code=502,
+        detail=f"Não foi possível carregar o catálogo de {catalog_name}. Tente novamente.",
+    )
+
+
+@app.get("/api/spells")
+def list_spells() -> dict[str, object]:
+    try:
+        payload = _get_external_json(OPEN5E_SPELLS_URL)
+        results = payload.get("results")
+        count = payload.get("count")
+        if not isinstance(results, list) or not isinstance(count, int) or count != len(results):
+            raise ValueError("A lista de feitiços recebida está incompleta.")
+        spells = [
+            {
+                "name": spell["name"],
+                "level": spell["level"],
+                "school": spell["school"],
+                "range": spell["range"],
+                "casting_time": spell["casting_time"],
+                "duration": spell["duration"],
+                "components": spell["components"],
+                "classes": spell["dnd_class"],
+                "url": f"https://open5e.com/spells/srd_{quote(spell['slug'], safe='-')}",
+            }
+            for spell in results
+        ]
+    except (
+        OSError, subprocess.SubprocessError, RuntimeError,
+        json.JSONDecodeError, KeyError, TypeError, ValueError,
+    ) as error:
+        raise _external_catalog_error("feitiços", error) from error
+
+    return {"results": spells, "total": count}
+
+
+def _equipment_summary(item: dict[str, object]) -> dict[str, object]:
+    damage = item.get("damage")
+    cost = item.get("cost")
+    properties = item.get("properties")
+    property_names = [property_["name"] for property_ in properties] \
+        if isinstance(properties, list) else []
+    weapon_range = item.get("weapon_range")
+    attack_ability = None
+    if weapon_range:
+        if "Finesse" in property_names:
+            attack_ability = "FOR ou DES"
+        elif weapon_range == "Ranged":
+            attack_ability = "DES"
+        else:
+            attack_ability = "FOR"
+
+    return {
+        "name": item["name"],
+        "attack_ability": attack_ability,
+        "category": item.get("category_range") or item.get("weapon_category"),
+        "damage": (
+            f"{damage['damage_dice']} {damage['damage_type']['name']}"
+            if isinstance(damage, dict) and damage.get("damage_dice")
+            else None
+        ),
+        "range": item.get("weapon_range"),
+        "armor_class": item.get("armor_class", {}).get("base")
+        if isinstance(item.get("armor_class"), dict)
+        else None,
+        "cost": f"{cost['quantity']} {cost['unit']}" if isinstance(cost, dict) else None,
+        "weight": item.get("weight"),
+        "properties": property_names,
+        "url": f"{DND5E_API_BASE}{item['url']}",
+    }
+
+
+@app.get("/api/equipment/{kind}")
+def list_equipment(kind: Literal["weapons", "shields"]) -> dict[str, object]:
+    try:
+        if kind == "shields":
+            shield = _get_external_json(f"{DND5E_API_BASE}/api/2014/equipment/shield")
+            results = [_equipment_summary(shield)]
+        else:
+            category = _get_external_json(
+                f"{DND5E_API_BASE}/api/2014/equipment-categories/weapon"
+            )
+            listed_items = category.get("equipment")
+            if not isinstance(listed_items, list):
+                raise ValueError("A fonte externa retornou uma lista de armas inválida.")
+            standard_weapons = [
+                item for item in listed_items
+                if isinstance(item, dict)
+                and isinstance(item.get("url"), str)
+                and item["url"].startswith("/api/2014/equipment/")
+            ]
+            with ThreadPoolExecutor(max_workers=8) as executor:
+                details = list(executor.map(
+                    lambda item: _get_external_json(
+                        f"{DND5E_API_BASE}{item['url']}"
+                    ),
+                    standard_weapons,
+                ))
+            results = [_equipment_summary(item) for item in details]
+    except (
+        OSError, subprocess.SubprocessError, RuntimeError,
+        json.JSONDecodeError, KeyError, TypeError, ValueError,
+    ) as error:
+        raise _external_catalog_error("armas e escudos", error) from error
+
+    return {"results": results, "total": len(results)}
 
 
 def get_connection_string() -> str:

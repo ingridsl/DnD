@@ -38,6 +38,109 @@ class StatusEndpointTests(unittest.TestCase):
         self.assertEqual(raised.exception.status_code, 503)
 
 
+class ExternalCatalogTests(unittest.TestCase):
+    @patch.object(main, "_get_external_json")
+    def test_lists_open5e_spells_with_external_detail_links(self, get_external_json):
+        get_external_json.return_value = {
+            "count": 1,
+            "results": [{
+                "slug": "acid-arrow",
+                "name": "Acid Arrow",
+                "level": "2nd-level",
+                "school": "Evocation",
+                "range": "90 feet",
+                "casting_time": "1 action",
+                "duration": "Instantaneous",
+                "components": "V, S, M",
+                "dnd_class": "Druid, Wizard",
+            }],
+        }
+
+        result = main.list_spells()
+
+        self.assertEqual(result["total"], 1)
+        self.assertEqual(result["results"][0]["name"], "Acid Arrow")
+        self.assertEqual(
+            result["results"][0]["url"],
+            "https://open5e.com/spells/srd_acid-arrow",
+        )
+
+    @patch.object(main, "_get_external_json")
+    def test_weapon_catalog_excludes_magic_items_and_returns_stats(self, get_external_json):
+        def external_json(url):
+            if url.endswith("/equipment-categories/weapon"):
+                return {
+                    "equipment": [
+                        {"name": "Longsword", "url": "/api/2014/equipment/longsword"},
+                        {"name": "Magic Sword", "url": "/api/2014/magic-items/sword"},
+                    ],
+                }
+            return {
+                "name": "Longsword",
+                "category_range": "Martial Melee",
+                "weapon_range": "Melee",
+                "damage": {
+                    "damage_dice": "1d8",
+                    "damage_type": {"name": "Slashing"},
+                },
+                "cost": {"quantity": 15, "unit": "gp"},
+                "weight": 3,
+                "properties": [{"name": "Versatile"}],
+                "url": "/api/2014/equipment/longsword",
+            }
+
+        get_external_json.side_effect = external_json
+
+        result = main.list_equipment("weapons")
+
+        self.assertEqual(result["total"], 1)
+        self.assertEqual(result["results"][0]["damage"], "1d8 Slashing")
+        self.assertEqual(result["results"][0]["attack_ability"], "FOR")
+        self.assertEqual(result["results"][0]["url"], (
+            "https://www.dnd5eapi.co/api/2014/equipment/longsword"
+        ))
+
+    @patch.object(main, "_get_external_json")
+    def test_weapon_attack_ability_accounts_for_ranged_and_finesse_weapons(
+        self, get_external_json
+    ):
+        weapons = [
+            {"name": "Dagger", "url": "/api/2014/equipment/dagger"},
+            {"name": "Longbow", "url": "/api/2014/equipment/longbow"},
+        ]
+
+        def external_json(url):
+            if url.endswith("/equipment-categories/weapon"):
+                return {"equipment": weapons}
+            if url.endswith("/dagger"):
+                return {
+                    "name": "Dagger",
+                    "weapon_range": "Melee",
+                    "properties": [{"name": "Finesse"}, {"name": "Thrown"}],
+                    "url": "/api/2014/equipment/dagger",
+                }
+            return {
+                "name": "Longbow",
+                "weapon_range": "Ranged",
+                "properties": [],
+                "url": "/api/2014/equipment/longbow",
+            }
+
+        get_external_json.side_effect = external_json
+
+        result = main.list_equipment("weapons")
+        abilities = {item["name"]: item["attack_ability"] for item in result["results"]}
+
+        self.assertEqual(abilities, {"Dagger": "FOR ou DES", "Longbow": "DES"})
+
+    @patch.object(main, "_get_external_json", side_effect=RuntimeError("offline"))
+    def test_external_catalog_errors_are_reported_as_bad_gateway(self, _get_external_json):
+        with self.assertRaises(HTTPException) as raised:
+            main.list_equipment("shields")
+
+        self.assertEqual(raised.exception.status_code, 502)
+
+
 class MonsterUpdateTests(unittest.TestCase):
     @patch.object(main.pyodbc, "connect")
     def test_updates_only_the_submitted_fields(self, connect):
