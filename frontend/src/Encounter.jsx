@@ -5,6 +5,24 @@ import { calculateEncounter } from "./encounterCalculation.js";
 const sourceUrl = "https://www.dndbeyond.com/sources/dnd/basic-rules-2014/building-combat-encounters";
 const formatNumber = new Intl.NumberFormat("pt-BR").format;
 
+const difficultyFaces = {
+  "Abaixo de fácil": "M8 10h.01M16 10h.01M8 14c1 2 3 3 4 3s3-1 4-3",
+  "Fácil": "M8 10h.01M16 10h.01M8 14c1 2 3 3 4 3s3-1 4-3",
+  "Médio": "M8 10h.01M16 10h.01M9 16h6",
+  "Difícil": "M7 8l2 1M17 8l-2 1M8 11h.01M16 11h.01M8 17c1-2 3-3 4-3s3 1 4 3",
+  "Mortal": "M7 8l2 1M17 8l-2 1M8 11h.01M16 11h.01M10 16a2 2 0 1 0 4 0 2 2 0 1 0-4 0",
+};
+
+function DifficultyFace({ difficulty }) {
+  return (
+    <svg aria-hidden="true" className="encounter-face" viewBox="0 0 24 24" fill="none"
+      stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round">
+      <circle cx="12" cy="12" r="9" />
+      <path d={difficultyFaces[difficulty]} />
+    </svg>
+  );
+}
+
 async function loadJson(url, signal) {
   const response = await fetch(url, { signal });
   if (!response.ok) throw new Error("Não foi possível carregar os dados. Confira a API e o banco.");
@@ -228,7 +246,10 @@ export default function EncounterPage({ databaseStatus, statusText }) {
           {!validationError && !enemies.length && <p>Adicione ao menos um inimigo para avaliar o encontro.</p>}
           {!validationError && enemies.length > 0 && (
             <>
-              <p className="encounter-difficulty">{result.difficulty}</p>
+              <p className="encounter-difficulty" data-difficulty={result.difficulty}>
+                <DifficultyFace difficulty={result.difficulty} />
+                {result.difficulty}
+              </p>
               <p>XP dos inimigos: <strong>{formatNumber(result.totalXp)}</strong> · {result.count} para o multiplicador · × {result.multiplier} · XP ajustado: <strong>{formatNumber(result.adjustedXp)}</strong></p>
               <p>Limiares do grupo: {difficultyNames.map((name, index) => `${name} ${formatNumber(result.thresholds[index])}`).join(" · ")} XP</p>
               <p>O XP ajustado serve apenas para estimar a dificuldade; o XP concedido é o total sem multiplicador. Terreno, recursos e estratégia podem mudar o resultado.</p>

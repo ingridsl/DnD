@@ -854,9 +854,34 @@ input[type="checkbox"]:disabled {
 }
 
 .encounter-panel .encounter-difficulty {
-  color: #d7c6f3;
+  display: flex;
+  align-items: center;
+  gap: 9px;
   font-family: Georgia, serif;
   font-size: 24px;
+}
+
+.encounter-face {
+  width: 30px;
+  height: 30px;
+  flex: 0 0 auto;
+}
+
+.encounter-panel .encounter-difficulty[data-difficulty="Abaixo de fácil"],
+.encounter-panel .encounter-difficulty[data-difficulty="Fácil"] {
+  color: #8bd19b;
+}
+
+.encounter-panel .encounter-difficulty[data-difficulty="Médio"] {
+  color: #f3d16a;
+}
+
+.encounter-panel .encounter-difficulty[data-difficulty="Difícil"] {
+  color: #ffad69;
+}
+
+.encounter-panel .encounter-difficulty[data-difficulty="Mortal"] {
+  color: #ff8585;
 }
 
 .reference-catalog {
