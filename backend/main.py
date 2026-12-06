@@ -13,7 +13,7 @@ import pyodbc
 from dotenv import load_dotenv
 from fastapi import FastAPI, HTTPException, Query
 from fastapi.middleware.cors import CORSMiddleware
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator, model_validator
 
 
 load_dotenv(Path(__file__).with_name(".env"))
@@ -453,6 +453,73 @@ def update_monster(monster_id: int, update: MonsterUpdate) -> dict[str, object]:
     return {"id": monster_id, "updated": True}
 
 
+CharacterClass = Literal[
+    "barbarian", "bard", "cleric", "druid", "fighter", "monk",
+    "paladin", "ranger", "rogue", "sorcerer", "warlock", "wizard",
+]
+
+
+@app.get("/api/classes/{character_class}/levels/{level}")
+def get_class_level(character_class: CharacterClass, level: int) -> dict[str, object]:
+    if not 1 <= level <= 20:
+        raise HTTPException(status_code=400, detail="O nível deve estar entre 1 e 20.")
+    try:
+        prefix = f"{DND5E_API_BASE}/api/2014"
+        progression = _get_external_json(f"{prefix}/classes/{character_class}/levels/{level}")
+        if progression.get("level") != level or not isinstance(progression.get("class_specific"), dict):
+            raise ValueError("Progressão de classe inválida.")
+        spellcasting = progression.get("spellcasting") or {}
+        if not isinstance(spellcasting, dict):
+            raise ValueError("Progressão de magia inválida.")
+        if spellcasting and (spellcasting.get("cantrips_known", 0) or
+                            spellcasting.get("spells_known", 0) or
+                            any(spellcasting.get(f"spell_slots_level_{i}", 0) for i in range(1, 10))):
+            spell_list = _get_external_json(f"{prefix}/classes/{character_class}/spells")
+            all_spells = _get_external_json(f"{prefix}/spells") if character_class == "bard" else spell_list
+            for catalog in (spell_list, all_spells):
+                if not isinstance(catalog.get("results"), list) or catalog.get("count") != len(catalog["results"]):
+                    raise ValueError("Lista de magias incompleta.")
+            class_ids = {spell["index"] for spell in spell_list["results"]}
+            spells = [
+                {"id": spell["index"], "name": spell["name"], "level": spell["level"],
+                 "class_spell": spell["index"] in class_ids}
+                for spell in all_spells["results"]
+            ]
+            if any(not isinstance(s["level"], int) or not 0 <= s["level"] <= 9 for s in spells):
+                raise ValueError("Nível de magia inválido.")
+        else:
+            spells = []
+    except (
+        OSError, subprocess.SubprocessError, RuntimeError,
+        json.JSONDecodeError, KeyError, TypeError, ValueError,
+    ) as error:
+        raise _external_catalog_error("classes e magias", error) from error
+    return {
+        "class": character_class, "level": level, "spellcasting": spellcasting,
+        "class_specific": progression["class_specific"], "spells": spells,
+    }
+
+
+class NpcClassSheet(BaseModel):
+    character_class: CharacterClass
+    level: int = Field(ge=1, le=20)
+    race: str = Field(default="", max_length=100)
+    ability_score: int = Field(default=10, ge=1, le=30)
+    cantrips: list[str] = Field(default_factory=list, max_length=50)
+    known_spells: list[str] = Field(default_factory=list, max_length=100)
+    spellbook: list[str] = Field(default_factory=list, max_length=500)
+    prepared_spells: list[str] = Field(default_factory=list, max_length=100)
+    arcanum: list[str] = Field(default_factory=list, max_length=4)
+    slots_remaining: list[int] = Field(default_factory=list, max_length=9)
+
+    @field_validator("cantrips", "known_spells", "spellbook", "prepared_spells", "arcanum")
+    @classmethod
+    def unique_spell_ids(cls, values: list[str]) -> list[str]:
+        if len(values) != len(set(values)) or any(not value or len(value) > 100 for value in values):
+            raise ValueError("As magias devem ser identificadas sem duplicatas.")
+        return values
+
+
 class NpcSheetCreate(BaseModel):
     name: str = Field(min_length=1, max_length=100)
     role: str = Field(default="", max_length=100)
@@ -461,12 +528,102 @@ class NpcSheetCreate(BaseModel):
     hit_points: int | None = Field(default=None, ge=0, le=99999)
     xp: int | None = Field(default=None, ge=0, le=2147483647)
     notes: str = Field(default="", max_length=2000)
+    base_type: Literal["custom", "monster", "class"] = "custom"
+    monster_id: int | None = Field(default=None, gt=0)
+    class_sheet: NpcClassSheet | None = None
+
+    @model_validator(mode="after")
+    def validate_base(self):
+        if (self.base_type == "class") != (self.class_sheet is not None):
+            raise ValueError("Informe uma classe apenas para fichas baseadas em classe.")
+        if self.base_type != "monster" and self.monster_id is not None:
+            raise ValueError("O monstro só pode ser informado para fichas do bestiário.")
+        return self
+
+
+def validate_class_sheet(sheet: NpcClassSheet) -> None:
+    rules = get_class_level(sheet.character_class, sheet.level)
+    casting = rules["spellcasting"]
+    specific = rules["class_specific"]
+    spells = {spell["id"]: spell for spell in rules["spells"]}
+    slots = [casting.get(f"spell_slots_level_{i}", 0) for i in range(1, 10)]
+    maximum_level = max((i for i, count in enumerate(slots, 1) if count), default=0)
+    prepared_classes = {"cleric", "druid", "paladin", "wizard"}
+    known_classes = {"bard", "ranger", "sorcerer", "warlock"}
+
+    def reject(message: str) -> None:
+        raise HTTPException(status_code=422, detail=message)
+
+    if len(sheet.slots_remaining) not in (0, 9) or any(
+        remaining < 0 or remaining > maximum
+        for remaining, maximum in zip(sheet.slots_remaining, slots)
+    ):
+        reject("Os espaços restantes devem estar entre zero e o máximo da classe.")
+    if len(sheet.cantrips) > casting.get("cantrips_known", 0):
+        reject("Truques selecionados excedem o limite da classe.")
+    if any(
+        spell_id not in spells or not spells[spell_id]["class_spell"] or spells[spell_id]["level"] != 0
+        for spell_id in sheet.cantrips
+    ):
+        reject("Há truques indisponíveis para esta classe.")
+    if sheet.known_spells and sheet.character_class not in known_classes:
+        reject("Esta classe não usa uma lista de magias conhecidas.")
+    if len(sheet.known_spells) > casting.get("spells_known", 0):
+        reject("Magias conhecidas excedem o limite da classe.")
+    foreign = []
+    for spell_id in sheet.known_spells:
+        spell = spells.get(spell_id)
+        if not spell or spell["level"] > maximum_level or (
+            not spell["class_spell"] and sheet.character_class != "bard"
+        ) or (spell["level"] == 0 and (
+            sheet.character_class != "bard" or spell_id in sheet.cantrips
+        )):
+            reject("Há magias conhecidas indisponíveis para esta classe ou nível.")
+        if not spell["class_spell"] or spell["level"] == 0:
+            foreign.append(spell)
+    secrets = [specific.get(f"magical_secrets_max_{i}", 0) for i in (5, 7, 9)]
+    if (len(foreign) > sum(secrets)
+            or sum(spell["level"] > 5 for spell in foreign) > sum(secrets[1:])
+            or sum(spell["level"] > 7 for spell in foreign) > secrets[2]):
+        reject("As magias de outras classes excedem os segredos mágicos disponíveis.")
+    if sheet.spellbook and sheet.character_class != "wizard":
+        reject("Apenas magos usam grimório.")
+    if any(
+        spell_id not in spells or not spells[spell_id]["class_spell"]
+        or not 1 <= spells[spell_id]["level"] <= maximum_level
+        for spell_id in sheet.spellbook
+    ):
+        reject("Há magias indisponíveis no grimório.")
+    if sheet.prepared_spells and (sheet.character_class not in prepared_classes or maximum_level == 0):
+        reject("Esta classe ainda não prepara magias.")
+    modifier = (sheet.ability_score - 10) // 2
+    prepared_limit = max(1, (sheet.level // 2 if sheet.character_class == "paladin" else sheet.level) + modifier)
+    if len(sheet.prepared_spells) > prepared_limit:
+        reject("Magias preparadas excedem o limite da classe.")
+    if any(
+        spell_id not in spells or not spells[spell_id]["class_spell"]
+        or not 1 <= spells[spell_id]["level"] <= maximum_level
+        or (sheet.character_class == "wizard" and spell_id not in sheet.spellbook)
+        for spell_id in sheet.prepared_spells
+    ):
+        reject("Há magias preparadas indisponíveis para esta ficha.")
+    arcanum_levels = []
+    for spell_id in sheet.arcanum:
+        spell = spells.get(spell_id)
+        if (sheet.character_class != "warlock" or not spell or not spell["class_spell"]
+                or not 6 <= spell["level"] <= 9
+                or not specific.get(f"mystic_arcanum_level_{spell['level']}", 0)):
+            reject("Há arcanos místicos indisponíveis para esta ficha.")
+        arcanum_levels.append(spell["level"])
+    if len(set(arcanum_levels)) != len(arcanum_levels):
+        reject("Escolha apenas um arcano místico por círculo.")
 
 
 def initialize_npc_sheets(cursor) -> None:
     cursor.execute(
         """
         IF COL_LENGTH(N'dbo.NpcSheets', N'Experience') IS NULL
+            OR COL_LENGTH(N'dbo.NpcSheets', N'SheetData') IS NULL
         BEGIN
             DECLARE @lock_result INT;
             EXEC @lock_result = sys.sp_getapplock
@@ -486,10 +643,13 @@ def initialize_npc_sheets(cursor) -> None:
                     ArmorClass INT NULL,
                     HitPoints INT NULL,
                     Experience INT NULL,
-                    Notes NVARCHAR(2000) NULL
+                    Notes NVARCHAR(2000) NULL,
+                    SheetData NVARCHAR(MAX) NULL
                 );
-            ELSE IF COL_LENGTH(N'dbo.NpcSheets', N'Experience') IS NULL
+            IF COL_LENGTH(N'dbo.NpcSheets', N'Experience') IS NULL
                 ALTER TABLE dbo.NpcSheets ADD Experience INT NULL;
+            IF COL_LENGTH(N'dbo.NpcSheets', N'SheetData') IS NULL
+                ALTER TABLE dbo.NpcSheets ADD SheetData NVARCHAR(MAX) NULL;
         END;
         """
     )
@@ -530,6 +690,12 @@ def create_npc_sheet(sheet: NpcSheetCreate) -> dict[str, int | str]:
     name = sheet.name.strip()
     if not name:
         raise HTTPException(status_code=400, detail="Informe o nome do NPC.")
+    if sheet.class_sheet is not None:
+        validate_class_sheet(sheet.class_sheet)
+    sheet_data = json.dumps({
+        "base_type": sheet.base_type, "monster_id": sheet.monster_id,
+        "class_sheet": sheet.class_sheet.model_dump() if sheet.class_sheet else None,
+    })
 
     try:
         with pyodbc.connect(get_connection_string(), timeout=5) as connection:
@@ -538,9 +704,9 @@ def create_npc_sheet(sheet: NpcSheetCreate) -> dict[str, int | str]:
             cursor.execute(
                 """
                 INSERT INTO dbo.NpcSheets
-                    (Name, Role, Location, ArmorClass, HitPoints, Experience, Notes)
+                    (Name, Role, Location, ArmorClass, HitPoints, Experience, Notes, SheetData)
                 OUTPUT INSERTED.NpcId
-                VALUES (?, ?, ?, ?, ?, ?, ?)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 (
                     name,
@@ -550,6 +716,7 @@ def create_npc_sheet(sheet: NpcSheetCreate) -> dict[str, int | str]:
                     sheet.hit_points,
                     sheet.xp,
                     sheet.notes.strip() or None,
+                    sheet_data,
                 ),
             )
             npc_id = cursor.fetchone()[0]
@@ -561,4 +728,86 @@ def create_npc_sheet(sheet: NpcSheetCreate) -> dict[str, int | str]:
             detail="N?o foi poss?vel salvar a ficha. Tente novamente.",
         ) from error
 
+    return {"id": npc_id, "name": name}
+
+
+@app.get("/api/npcs/{npc_id}")
+def get_npc_sheet(npc_id: int) -> dict[str, object]:
+    try:
+        with pyodbc.connect(get_connection_string(), timeout=5) as connection:
+            cursor = connection.cursor()
+            cursor.execute(
+                "SELECT OBJECT_ID(N'dbo.NpcSheets', N'U'), "
+                "COL_LENGTH(N'dbo.NpcSheets', N'Experience'), "
+                "COL_LENGTH(N'dbo.NpcSheets', N'SheetData')"
+            )
+            table_id, experience_column, sheet_data_column = cursor.fetchone()
+            if table_id is None:
+                raise HTTPException(status_code=404, detail="Ficha de NPC não encontrada.")
+            xp_column = "Experience" if experience_column is not None else "NULL AS Experience"
+            sheet_column = "SheetData" if sheet_data_column is not None else "NULL AS SheetData"
+            cursor.execute(
+                f"SELECT NpcId, Name, Role, Location, ArmorClass, HitPoints, "
+                f"{xp_column}, Notes, {sheet_column} FROM dbo.NpcSheets WHERE NpcId = ?",
+                (npc_id,),
+            )
+            row = cursor.fetchone()
+            if row is None:
+                raise HTTPException(status_code=404, detail="Ficha de NPC não encontrada.")
+            if row.SheetData:
+                try:
+                    metadata = json.loads(row.SheetData)
+                    if not isinstance(metadata, dict):
+                        raise ValueError("Metadados da ficha não são um objeto.")
+                except (json.JSONDecodeError, TypeError, ValueError) as error:
+                    logger.exception("Metadados inválidos na ficha de NPC %s", npc_id)
+                    raise HTTPException(
+                        status_code=503, detail="Os dados de classe desta ficha estão inválidos."
+                    ) from error
+            else:
+                metadata = {"base_type": "custom", "monster_id": None, "class_sheet": None}
+            return {
+                "id": row.NpcId, "name": row.Name, "role": row.Role or "",
+                "location": row.Location or "", "armor_class": row.ArmorClass,
+                "hit_points": row.HitPoints, "xp": row.Experience, "notes": row.Notes or "",
+                **metadata,
+            }
+    except (pyodbc.Error, RuntimeError) as error:
+        logger.exception("Falha ao carregar a ficha de NPC")
+        raise HTTPException(status_code=503, detail="Não foi possível carregar a ficha.") from error
+
+
+@app.patch("/api/npcs/{npc_id}")
+def update_npc_sheet(npc_id: int, sheet: NpcSheetCreate) -> dict[str, int | str]:
+    name = sheet.name.strip()
+    if not name:
+        raise HTTPException(status_code=400, detail="Informe o nome do NPC.")
+    if sheet.class_sheet is not None:
+        validate_class_sheet(sheet.class_sheet)
+    sheet_data = json.dumps({
+        "base_type": sheet.base_type, "monster_id": sheet.monster_id,
+        "class_sheet": sheet.class_sheet.model_dump() if sheet.class_sheet else None,
+    })
+    try:
+        with pyodbc.connect(get_connection_string(), timeout=5) as connection:
+            cursor = connection.cursor()
+            initialize_npc_sheets(cursor)
+            cursor.execute(
+                """
+                UPDATE dbo.NpcSheets SET Name = ?, Role = ?, Location = ?,
+                    ArmorClass = ?, HitPoints = ?, Experience = ?, Notes = ?, SheetData = ?
+                WHERE NpcId = ?
+                """,
+                (
+                    name, sheet.role.strip() or None, sheet.location.strip() or None,
+                    sheet.armor_class, sheet.hit_points, sheet.xp,
+                    sheet.notes.strip() or None, sheet_data, npc_id,
+                ),
+            )
+            if cursor.rowcount == 0:
+                raise HTTPException(status_code=404, detail="Ficha de NPC não encontrada.")
+            connection.commit()
+    except (pyodbc.Error, RuntimeError) as error:
+        logger.exception("Falha ao atualizar a ficha de NPC")
+        raise HTTPException(status_code=503, detail="Não foi possível atualizar a ficha.") from error
     return {"id": npc_id, "name": name}

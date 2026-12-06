@@ -1260,6 +1260,7 @@ footer {
 }
 
 .npc-form input,
+.npc-form select,
 .npc-form textarea {
   width: 100%;
   padding: 10px 12px;
@@ -1270,13 +1271,44 @@ footer {
   font: inherit;
 }
 
-.npc-form :is(input, textarea, .monster-picker button):focus-visible {
+.npc-form :is(input, select, textarea, .monster-picker button):focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 2px;
 }
 
 .npc-form textarea {
   resize: vertical;
+}
+
+.npc-spells,
+.npc-slots {
+  display: grid;
+  gap: 10px;
+}
+
+.npc-spells h3,
+.npc-slots h3,
+.npc-slots p {
+  margin: 0;
+}
+
+.npc-spell-list {
+  max-height: 220px;
+  overflow: auto;
+  border: 1px solid #504361;
+  padding: 8px;
+}
+
+.npc-spell-list label {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  padding: 4px;
+}
+
+.npc-spell-list input[type="checkbox"] {
+  width: auto;
+  flex: none;
 }
 
 .monster-picker {

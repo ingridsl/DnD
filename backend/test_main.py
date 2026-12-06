@@ -1,3 +1,4 @@
+import json
 import unittest
 from unittest.mock import MagicMock, patch
 
@@ -220,6 +221,184 @@ class NpcListingTests(unittest.TestCase):
         with self.assertRaises(HTTPException) as raised:
             main.list_npc_sheets()
         self.assertEqual(raised.exception.status_code, 503)
+
+
+class NpcEditingTests(unittest.TestCase):
+    @patch.object(main, "get_connection_string", return_value="connection")
+    @patch.object(main.pyodbc, "connect")
+    def test_loads_old_sheet_without_experience_column(self, connect, _connection_string):
+        cursor = connect.return_value.__enter__.return_value.cursor.return_value
+        cursor.fetchone.side_effect = [
+            (1, None, None),
+            MagicMock(
+                NpcId=3, Name="Antigo", Role=None, Location="Torre",
+                ArmorClass=12, HitPoints=9, Experience=None, Notes=None, SheetData=None,
+            ),
+        ]
+        result = main.get_npc_sheet(3)
+        self.assertEqual(result, {
+            "id": 3, "name": "Antigo", "role": "", "location": "Torre",
+            "armor_class": 12, "hit_points": 9, "xp": None, "notes": "",
+            "base_type": "custom", "monster_id": None, "class_sheet": None,
+        })
+        self.assertIn("NULL AS Experience", cursor.execute.call_args.args[0])
+
+    @patch.object(main, "get_connection_string", return_value="connection")
+    @patch.object(main.pyodbc, "connect")
+    def test_loading_missing_sheet_returns_404(self, connect, _connection_string):
+        cursor = connect.return_value.__enter__.return_value.cursor.return_value
+        cursor.fetchone.side_effect = [(1, 1, None), None]
+        with self.assertRaises(HTTPException) as raised:
+            main.get_npc_sheet(999)
+        self.assertEqual(raised.exception.status_code, 404)
+
+    @patch.object(main, "get_connection_string", return_value="connection")
+    @patch.object(main.pyodbc, "connect")
+    def test_updates_existing_sheet_including_zero_xp(self, connect, _connection_string):
+        connection = connect.return_value.__enter__.return_value
+        cursor = connection.cursor.return_value
+        cursor.rowcount = 1
+        result = main.update_npc_sheet(
+            3, main.NpcSheetCreate(name=" Novo ", role=" Guarda ", xp=0)
+        )
+        self.assertEqual(result, {"id": 3, "name": "Novo"})
+        params = cursor.execute.call_args.args[1]
+        self.assertEqual(params[:7], ("Novo", "Guarda", None, None, None, 0, None))
+        self.assertEqual(json.loads(params[7]), {
+            "base_type": "custom", "monster_id": None, "class_sheet": None,
+        })
+        self.assertEqual(params[8], 3)
+        connection.commit.assert_called_once()
+
+    @patch.object(main, "get_connection_string", return_value="connection")
+    @patch.object(main.pyodbc, "connect")
+    def test_updating_missing_sheet_returns_404_without_commit(self, connect, _connection_string):
+        connection = connect.return_value.__enter__.return_value
+        connection.cursor.return_value.rowcount = 0
+        with self.assertRaises(HTTPException) as raised:
+            main.update_npc_sheet(999, main.NpcSheetCreate(name="Novo"))
+        self.assertEqual(raised.exception.status_code, 404)
+        connection.commit.assert_not_called()
+
+
+class NpcClassTests(unittest.TestCase):
+    def rules(self, character_class, level, spells, casting=None, specific=None):
+        return {
+            "class": character_class, "level": level, "spells": spells,
+            "spellcasting": casting or {}, "class_specific": specific or {},
+        }
+
+    @patch.object(main, "validate_class_sheet")
+    @patch.object(main, "get_connection_string", return_value="connection")
+    @patch.object(main.pyodbc, "connect")
+    def test_saves_and_loads_class_race(self, connect, _connection_string, _validate):
+        cursor = connect.return_value.__enter__.return_value.cursor.return_value
+        cursor.fetchone.return_value = (7,)
+        sheet = main.NpcSheetCreate(
+            name="NPC", base_type="class",
+            class_sheet=main.NpcClassSheet(character_class="wizard", level=1, race="Meio-elfo"),
+        )
+        main.create_npc_sheet(sheet)
+        metadata = cursor.execute.call_args.args[1][-1]
+        self.assertEqual(json.loads(metadata)["class_sheet"]["race"], "Meio-elfo")
+        cursor.fetchone.side_effect = [
+            (1, 1, 1),
+            MagicMock(
+                NpcId=7, Name="NPC", Role=None, Location=None, ArmorClass=None,
+                HitPoints=None, Experience=None, Notes=None, SheetData=metadata,
+            ),
+        ]
+        self.assertEqual(main.get_npc_sheet(7)["class_sheet"]["race"], "Meio-elfo")
+
+    def test_old_class_sheet_without_race_is_still_valid(self):
+        sheet = main.NpcClassSheet.model_validate({"character_class": "wizard", "level": 1})
+        self.assertEqual(sheet.race, "")
+
+    @patch.object(main, "_get_external_json")
+    def test_non_casting_class_does_not_fetch_spell_catalog(self, get_external_json):
+        get_external_json.return_value = {"level": 1, "class_specific": {}}
+        result = main.get_class_level("fighter", 1)
+        self.assertEqual(result["spells"], [])
+        get_external_json.assert_called_once()
+
+    @patch.object(main, "_get_external_json")
+    def test_incomplete_class_spell_catalog_reports_error(self, get_external_json):
+        get_external_json.side_effect = [
+            {"level": 1, "class_specific": {}, "spellcasting": {"spell_slots_level_1": 2}},
+            {"count": 2, "results": [{"index": "shield", "name": "Shield", "level": 1}]},
+        ]
+        with self.assertRaises(HTTPException) as raised:
+            main.get_class_level("wizard", 1)
+        self.assertEqual(raised.exception.status_code, 502)
+
+    @patch.object(main, "get_class_level")
+    def test_wizard_requires_prepared_spells_to_be_in_spellbook(self, get_rules):
+        get_rules.return_value = self.rules("wizard", 1, [
+            {"id": "shield", "name": "Shield", "level": 1, "class_spell": True},
+            {"id": "light", "name": "Light", "level": 0, "class_spell": True},
+        ], {"cantrips_known": 3, "spell_slots_level_1": 2})
+        valid = main.NpcClassSheet(
+            character_class="wizard", level=1, ability_score=16,
+            cantrips=["light"], spellbook=["shield"], prepared_spells=["shield"],
+            slots_remaining=[1, 0, 0, 0, 0, 0, 0, 0, 0],
+        )
+        main.validate_class_sheet(valid)
+        with self.assertRaises(HTTPException):
+            main.validate_class_sheet(valid.model_copy(update={"spellbook": []}))
+        with self.assertRaises(HTTPException):
+            main.validate_class_sheet(valid.model_copy(update={"slots_remaining": [3] + [0] * 8}))
+
+    @patch.object(main, "get_class_level")
+    def test_warlock_pact_slots_and_mystic_arcanum(self, get_rules):
+        get_rules.return_value = self.rules("warlock", 11, [
+            {"id": "hex", "name": "Hex", "level": 1, "class_spell": True},
+            {"id": "circle-of-death", "name": "Circle of Death", "level": 6, "class_spell": True},
+            {"id": "eyebite", "name": "Eyebite", "level": 6, "class_spell": True},
+        ], {"spell_slots_level_5": 3, "spells_known": 11},
+            {"mystic_arcanum_level_6": 1})
+        valid = main.NpcClassSheet(
+            character_class="warlock", level=11, known_spells=["hex"],
+            arcanum=["circle-of-death"], slots_remaining=[0, 0, 0, 0, 2, 0, 0, 0, 0],
+        )
+        main.validate_class_sheet(valid)
+        with self.assertRaises(HTTPException):
+            main.validate_class_sheet(valid.model_copy(update={"arcanum": ["circle-of-death", "eyebite"]}))
+        with self.assertRaises(HTTPException):
+            main.validate_class_sheet(valid.model_copy(update={"known_spells": ["circle-of-death"]}))
+
+    @patch.object(main, "get_class_level")
+    def test_bard_foreign_spells_obey_magical_secrets_limit(self, get_rules):
+        get_rules.return_value = self.rules("bard", 10, [
+            {"id": "shield", "name": "Shield", "level": 1, "class_spell": False},
+            {"id": "light", "name": "Light", "level": 0, "class_spell": False},
+            {"id": "fireball", "name": "Fireball", "level": 3, "class_spell": False},
+        ], {"spell_slots_level_5": 2, "spells_known": 14}, {"magical_secrets_max_5": 2})
+        valid = main.NpcClassSheet(character_class="bard", level=10, known_spells=["shield", "light"])
+        main.validate_class_sheet(valid)
+        with self.assertRaises(HTTPException):
+            main.validate_class_sheet(valid.model_copy(update={"known_spells": ["shield", "light", "fireball"]}))
+
+    @patch.object(main, "get_class_level")
+    def test_bard_can_choose_a_bard_cantrip_as_a_magical_secret(self, get_rules):
+        get_rules.return_value = self.rules("bard", 10, [
+            {"id": "light", "name": "Light", "level": 0, "class_spell": True},
+        ], {"cantrips_known": 4, "spells_known": 14, "spell_slots_level_5": 2},
+            {"magical_secrets_max_5": 2})
+        sheet = main.NpcClassSheet(character_class="bard", level=10, known_spells=["light"])
+        main.validate_class_sheet(sheet)
+        with self.assertRaises(HTTPException):
+            main.validate_class_sheet(sheet.model_copy(update={"cantrips": ["light"]}))
+
+    @patch.object(main, "get_class_level")
+    def test_prepared_limit_uses_paladin_half_level_and_ability_modifier(self, get_rules):
+        get_rules.return_value = self.rules("paladin", 2, [
+            {"id": "bless", "name": "Bless", "level": 1, "class_spell": True},
+            {"id": "aid", "name": "Aid", "level": 2, "class_spell": True},
+        ], {"spell_slots_level_1": 2})
+        sheet = main.NpcClassSheet(character_class="paladin", level=2, ability_score=8, prepared_spells=["bless"])
+        main.validate_class_sheet(sheet)
+        with self.assertRaises(HTTPException):
+            main.validate_class_sheet(sheet.model_copy(update={"prepared_spells": ["aid"]}))
 
 
 class MonsterTypeTests(unittest.TestCase):

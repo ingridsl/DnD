@@ -1,10 +1,11 @@
 import { useEffect, useRef, useState } from "react";
 import Navigation from "./Navigation.jsx";
+import NpcClassFields, { newClassSheet } from "./NpcClassFields.jsx";
 
 const sheetPages = {
   create: {
     title: "Criar ficha de NPC",
-    description: "A criação de fichas de personagem será disponibilizada aqui em breve.",
+    description: "Crie uma ficha ou carregue um NPC cadastrado para editá-lo.",
   },
   currentGame: {
     title: "Encontro",
@@ -121,8 +122,16 @@ function MonsterPicker({ groups, status, selected, onSelect }) {
 
 function NpcSheetForm() {
   const [saving, setSaving] = useState(false);
+  const [loadingSheet, setLoadingSheet] = useState(false);
   const [error, setError] = useState("");
   const [savedName, setSavedName] = useState("");
+  const [npcs, setNpcs] = useState([]);
+  const [npcListError, setNpcListError] = useState("");
+  const [selectedNpc, setSelectedNpc] = useState("");
+  const [baseType, setBaseType] = useState("custom");
+  const [monsterId, setMonsterId] = useState(null);
+  const [classSheet, setClassSheet] = useState(newClassSheet);
+  const [classReady, setClassReady] = useState(false);
   const [monsterGroups, setMonsterGroups] = useState([]);
   const [selectedMonster, setSelectedMonster] = useState(null);
   const [catalogStatus, setCatalogStatus] = useState("loading");
@@ -130,6 +139,27 @@ function NpcSheetForm() {
   const xpInput = useRef(null);
   const armorInput = useRef(null);
   const hpInput = useRef(null);
+  const formRef = useRef(null);
+
+  async function refreshNpcs(signal) {
+    try {
+      const response = await fetch("/api/npcs", { signal });
+      if (!response.ok) throw new Error("Não foi possível carregar a lista de NPCs.");
+      const data = await response.json();
+      if (!signal?.aborted) {
+        setNpcs(data.results);
+        setNpcListError("");
+      }
+    } catch (requestError) {
+      if (!signal?.aborted) setNpcListError(requestError.message);
+    }
+  }
+
+  useEffect(() => {
+    const controller = new AbortController();
+    refreshNpcs(controller.signal);
+    return () => controller.abort();
+  }, []);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -174,8 +204,43 @@ function NpcSheetForm() {
     armorInput.current.value = monster.armor_class ?? "";
     hpInput.current.value = monster.hit_points ?? "";
     xpInput.current.value = monster.xp ?? "";
+    setMonsterId(monster.id);
     setSelectedMonster(monster);
     setSavedName("");
+  }
+
+  async function loadSheet(id) {
+    setError("");
+    setSavedName("");
+    if (!id) {
+      formRef.current.reset();
+      setSelectedNpc("");
+      setSelectedMonster(null);
+      setBaseType("custom");
+      setMonsterId(null);
+      setClassSheet(newClassSheet());
+      setClassReady(false);
+      return;
+    }
+    setLoadingSheet(true);
+    try {
+      const response = await fetch(`/api/npcs/${id}`);
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.detail || "Não foi possível carregar a ficha.");
+      for (const field of ["name", "role", "location", "armor_class", "hit_points", "xp", "notes"]) {
+        formRef.current.elements.namedItem(field).value = result[field] ?? "";
+      }
+      setSelectedMonster(null);
+      setBaseType(result.base_type ?? "custom");
+      setMonsterId(result.monster_id ?? null);
+      setClassSheet(result.class_sheet ?? newClassSheet());
+      setClassReady(false);
+      setSelectedNpc(id);
+    } catch (requestError) {
+      setError(requestError.message);
+    } finally {
+      setLoadingSheet(false);
+    }
   }
 
   async function saveSheet(event) {
@@ -191,6 +256,14 @@ function NpcSheetForm() {
       form.elements.namedItem("name").focus();
       return;
     }
+    if (baseType === "monster" && monsterId == null) {
+      setError("Selecione um monstro no bestiário.");
+      return;
+    }
+    if (baseType === "class" && (!classSheet.character_class || !classReady)) {
+      setError("Selecione uma classe e aguarde o carregamento da progressão.");
+      return;
+    }
 
     const optionalNumber = (field) => {
       const value = data.get(field);
@@ -199,8 +272,8 @@ function NpcSheetForm() {
 
     setSaving(true);
     try {
-      const response = await fetch("/api/npcs", {
-        method: "POST",
+      const response = await fetch(selectedNpc ? `/api/npcs/${selectedNpc}` : "/api/npcs", {
+        method: selectedNpc ? "PATCH" : "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           name,
@@ -210,6 +283,9 @@ function NpcSheetForm() {
           hit_points: optionalNumber("hit_points"),
           xp: optionalNumber("xp"),
           notes: data.get("notes"),
+          base_type: baseType,
+          monster_id: baseType === "monster" ? monsterId : null,
+          class_sheet: baseType === "class" ? classSheet : null,
         }),
       });
       const result = await response.json();
@@ -218,9 +294,16 @@ function NpcSheetForm() {
           typeof result.detail === "string" ? result.detail : "Confira os dados e tente novamente.",
         );
       }
-      form.reset();
-      setSelectedMonster(null);
+      if (!selectedNpc) {
+        form.reset();
+        setSelectedMonster(null);
+        setBaseType("custom");
+        setMonsterId(null);
+        setClassSheet(newClassSheet());
+        setClassReady(false);
+      }
       setSavedName(result.name);
+      await refreshNpcs();
     } catch (requestError) {
       setError(requestError.message);
     } finally {
@@ -229,14 +312,43 @@ function NpcSheetForm() {
   }
 
   return (
-    <form className="npc-form" onSubmit={saveSheet}>
-      <fieldset disabled={saving}>
-        <MonsterPicker
+    <form className="npc-form" onSubmit={saveSheet} ref={formRef}>
+      <fieldset disabled={saving || loadingSheet}>
+        <label className="npc-form-wide">
+          Carregar ficha cadastrada
+          <select value={selectedNpc} onChange={(event) => loadSheet(event.target.value)}>
+            <option value="">Nova ficha</option>
+            {npcs.map((npc) => <option key={npc.id} value={npc.id}>{npc.name} (#{npc.id})</option>)}
+          </select>
+        </label>
+        {npcListError && <p className="npc-form-wide error-message" role="alert">{npcListError}</p>}
+        <label className="npc-form-wide">
+          Base da ficha
+          <select value={baseType} onChange={(event) => {
+            const next = event.target.value;
+            if (next !== baseType && baseType === "class" && classSheet.character_class &&
+                !window.confirm("Trocar a base apagará os dados de classe e magia desta ficha. Continuar?")) return;
+            setBaseType(next);
+            setMonsterId(null);
+            setSelectedMonster(null);
+            setClassSheet(newClassSheet());
+            setClassReady(false);
+          }}>
+            <option value="custom">Ficha manual</option>
+            <option value="monster">Monstro do bestiário</option>
+            <option value="class">Classe de personagem</option>
+          </select>
+        </label>
+        {baseType === "monster" && <MonsterPicker
           groups={monsterGroups}
           status={catalogStatus}
-          selected={selectedMonster}
+          selected={selectedMonster ?? monsterGroups.flatMap(([, monsters]) => monsters).find((monster) => monster.id === monsterId)}
           onSelect={importMonster}
-        />
+        />}
+        {baseType === "monster" && monsterId != null && !selectedMonster &&
+          !monsterGroups.some(([, monsters]) => monsters.some((monster) => monster.id === monsterId)) &&
+          <p className="npc-form-wide">Monstro associado: #{monsterId}</p>}
+        {baseType === "class" && <NpcClassFields sheet={classSheet} onChange={setClassSheet} onReady={setClassReady} />}
         <label>
           Nome do NPC (obrigatório)
           <input ref={nameInput} name="name" maxLength={100} required />
@@ -266,7 +378,7 @@ function NpcSheetForm() {
           <input ref={xpInput} name="xp" type="number" min={0} max={2147483647} />
         </label>
         <button className="search-button" type="submit">
-          {saving ? "Salvando?" : "Salvar ficha"}
+          {saving ? "Salvando..." : selectedNpc ? "Atualizar ficha" : "Salvar ficha"}
         </button>
       </fieldset>
       {error && <p className="error-message" role="alert">{error}</p>}
