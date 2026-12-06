@@ -23,10 +23,10 @@ export default function Navigation({ activePage }) {
         </div>
       </details>
       <details className="nav-dropdown">
-        <summary>Gerenciamento de ficha</summary>
+        <summary>Aventura</summary>
         <div className="nav-dropdown-menu">
-          <a href="/fichas/criar">Criar ficha</a>
-          <a href="/fichas/partida">Gerenciar fichas do jogo atual</a>
+          <a href="/fichas/criar">Criar NPC</a>
+          <a href="/fichas/partida">Encontro</a>
         </div>
       </details>
     </nav>

@@ -7,7 +7,7 @@ const sheetPages = {
     description: "A criação de fichas de personagem será disponibilizada aqui em breve.",
   },
   currentGame: {
-    title: "Fichas do jogo atual",
+    title: "Encontro",
     description: "Aqui você poderá consultar e gerenciar as fichas da aventura atual.",
   },
 };
