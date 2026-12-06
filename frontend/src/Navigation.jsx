@@ -1,6 +1,14 @@
 export default function Navigation({ activePage }) {
+  function closeOtherMenus(event) {
+    const summary = event.target.closest("summary");
+    const selectedMenu = summary?.parentElement;
+    event.currentTarget.querySelectorAll("details[open]").forEach((menu) => {
+      if (menu !== selectedMenu) menu.open = false;
+    });
+  }
+
   return (
-    <nav className="main-nav" aria-label="Navegação principal">
+    <nav className="main-nav" aria-label="Navegação principal" onClick={closeOtherMenus}>
       <a href="/" aria-current={activePage === "home" ? "page" : undefined}>Início</a>
       <details className="nav-dropdown">
         <summary className={activePage === "monsters" || activePage === "types" ? "current" : undefined}>
