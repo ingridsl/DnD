@@ -6,7 +6,7 @@ const sourceUrl = "https://www.dndbeyond.com/sources/dnd/basic-rules-2014/buildi
 const formatNumber = new Intl.NumberFormat("pt-BR").format;
 
 const difficultyFaces = {
-  "Abaixo de fácil": "M8 10h.01M16 10h.01M8 14c1 2 3 3 4 3s3-1 4-3",
+  "Abaixo de fácil": "M8 10h.01M16 10h.01M8.5 14h7c-.2 2.4-1.6 3.8-3.5 3.8s-3.3-1.4-3.5-3.8Z",
   "Fácil": "M8 10h.01M16 10h.01M8 14c1 2 3 3 4 3s3-1 4-3",
   "Médio": "M8 10h.01M16 10h.01M9 16h6",
   "Difícil": "M7 8l2 1M17 8l-2 1M8 11h.01M16 11h.01M8 17c1-2 3-3 4-3s3 1 4 3",
@@ -93,6 +93,7 @@ export default function EncounterPage({ databaseStatus, statusText }) {
   const [npcStatus, setNpcStatus] = useState("loading");
   const [enemies, setEnemies] = useState([]);
   const [allies, setAllies] = useState([]);
+  const [summaryExpanded, setSummaryExpanded] = useState(true);
   const nextKey = useRef(0);
 
   useEffect(() => {
@@ -149,7 +150,7 @@ export default function EncounterPage({ databaseStatus, statusText }) {
   const difficultyNames = ["Fácil", "Médio", "Difícil", "Mortal"];
 
   return (
-    <main className="page-shell monsters-shell">
+    <main className={`page-shell monsters-shell${enemies.length ? " encounter-with-summary" : ""}`}>
       <header className="topbar">
         <a className="brand" href="/" aria-label="Mesa do Mestre - início">
           <span className="brand-die" aria-hidden="true">20</span>
@@ -240,7 +241,7 @@ export default function EncounterPage({ databaseStatus, statusText }) {
           {enemies.length > 0 && <p>O mestre pode desmarcar inimigos muito mais fracos que não contribuam significativamente para a dificuldade. Seu XP permanece no total.</p>}
         </section>
 
-        <section className="encounter-panel encounter-result" aria-live="polite">
+        <section className="encounter-panel encounter-result" id="resultado-encontro" aria-live="polite">
           <h2>Resultado</h2>
           {validationError && <p className="error-message">{validationError}</p>}
           {!validationError && !enemies.length && <p>Adicione ao menos um inimigo para avaliar o encontro.</p>}
@@ -257,6 +258,36 @@ export default function EncounterPage({ databaseStatus, statusText }) {
           )}
         </section>
       </div>
+
+      {enemies.length > 0 && (
+        <aside className="encounter-floating encounter-panel" aria-label="Resumo fixo do encontro">
+          {summaryExpanded ? (
+            <>
+              <div className="encounter-floating-header">
+                <a href="#resultado-encontro">Resultado</a>
+                <button className="cell-action cancel" type="button" onClick={() => setSummaryExpanded(false)}>
+                  Ocultar
+                </button>
+              </div>
+              {validationError ? (
+                <p className="error-message">Preencha os dados para calcular.</p>
+              ) : (
+                <>
+                  <p className="encounter-difficulty" data-difficulty={result.difficulty}>
+                    <DifficultyFace difficulty={result.difficulty} />
+                    {result.difficulty}
+                  </p>
+                  <p>XP ajustado: <strong>{formatNumber(result.adjustedXp)}</strong></p>
+                </>
+              )}
+            </>
+          ) : (
+            <button className="cell-action cancel" type="button" onClick={() => setSummaryExpanded(true)}>
+              Mostrar resultado
+            </button>
+          )}
+        </aside>
+      )}
 
       <p className="source-note">
         Estimativa baseada nas <a href={sourceUrl} target="_blank" rel="noreferrer">regras oficiais de encontros de 2014</a>. Os níveis equivalentes de NPCs aliados são escolhidos pelo mestre.

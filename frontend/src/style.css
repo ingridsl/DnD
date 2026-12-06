@@ -884,6 +884,44 @@ input[type="checkbox"]:disabled {
   color: #ff8585;
 }
 
+.encounter-with-summary {
+  padding-bottom: 130px;
+}
+
+.encounter-floating {
+  width: min(230px, calc(100vw - 32px));
+  padding: 12px 14px;
+  position: fixed;
+  z-index: 15;
+  right: max(16px, env(safe-area-inset-right));
+  bottom: max(16px, env(safe-area-inset-bottom));
+  border-color: #49365f;
+  background: #17121f;
+  box-shadow: 0 8px 24px rgb(0 0 0 / 45%);
+}
+
+.encounter-floating-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  font-size: 12px;
+}
+
+.encounter-floating .encounter-difficulty {
+  margin: 10px 0 4px;
+  font-size: 18px;
+}
+
+.encounter-floating .encounter-face {
+  width: 25px;
+  height: 25px;
+}
+
+.encounter-floating p {
+  margin: 4px 0 0;
+}
+
 .reference-catalog {
   padding-bottom: 18px;
 }
