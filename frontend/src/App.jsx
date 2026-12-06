@@ -5,6 +5,7 @@ import AttributesPage from "./Attributes.jsx";
 import Navigation from "./Navigation.jsx";
 import ReferenceCatalogPage from "./ReferenceCatalog.jsx";
 import SheetPage from "./SheetPages.jsx";
+import EncounterPage from "./Encounter.jsx";
 
 const availableTools = [
   {
@@ -31,11 +32,16 @@ const availableTools = [
     description: "Compare dano e dados básicos com acesso à fonte externa.",
     href: "/armas",
   },
+  {
+    number: "05",
+    name: "Simulação de encontros",
+    description: "Avalie encontros com jogadores, monstros e NPCs.",
+    href: "/fichas/partida",
+  },
 ];
 
 const upcomingTools = [
-  { number: "01", name: "Calculadora de encontros", description: "Planeje desafios e encontros." },
-  { number: "02", name: "Ordem de iniciativa", description: "Mantenha o combate em movimento." },
+  { number: "01", name: "Ordem de iniciativa", description: "Mantenha o combate em movimento." },
 ];
 
 function ToolGrid({ tools }) {
@@ -113,7 +119,7 @@ export default function App() {
     return <SheetPage mode="create" databaseStatus={databaseStatus} statusText={statusText} />;
   }
   if (window.location.pathname === "/fichas/partida") {
-    return <SheetPage mode="currentGame" databaseStatus={databaseStatus} statusText={statusText} />;
+    return <EncounterPage databaseStatus={databaseStatus} statusText={statusText} />;
   }
 
   return (

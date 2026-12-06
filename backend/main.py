@@ -495,6 +495,36 @@ def initialize_npc_sheets(cursor) -> None:
     )
 
 
+@app.get("/api/npcs")
+def list_npc_sheets() -> dict[str, list[dict[str, object]]]:
+    try:
+        with pyodbc.connect(get_connection_string(), timeout=5) as connection:
+            cursor = connection.cursor()
+            cursor.execute(
+                "SELECT OBJECT_ID(N'dbo.NpcSheets', N'U'), "
+                "COL_LENGTH(N'dbo.NpcSheets', N'Experience')"
+            )
+            table_id, experience_column = cursor.fetchone()
+            if table_id is None:
+                return {"results": []}
+            xp_column = "Experience" if experience_column is not None else "NULL AS Experience"
+            cursor.execute(
+                f"SELECT NpcId, Name, {xp_column} FROM dbo.NpcSheets ORDER BY Name, NpcId"
+            )
+            return {
+                "results": [
+                    {"id": row.NpcId, "name": row.Name, "xp": row.Experience}
+                    for row in cursor.fetchall()
+                ]
+            }
+    except (pyodbc.Error, RuntimeError) as error:
+        logger.exception("Falha ao consultar as fichas de NPC")
+        raise HTTPException(
+            status_code=503,
+            detail="Não foi possível consultar os NPCs cadastrados.",
+        ) from error
+
+
 @app.post("/api/npcs", status_code=201)
 def create_npc_sheet(sheet: NpcSheetCreate) -> dict[str, int | str]:
     name = sheet.name.strip()

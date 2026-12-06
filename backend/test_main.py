@@ -183,6 +183,45 @@ class MonsterUpdateTests(unittest.TestCase):
         self.assertEqual(cursor.execute.call_count, 2)
 
 
+class NpcListingTests(unittest.TestCase):
+    @patch.object(main, "get_connection_string", return_value="connection")
+    @patch.object(main.pyodbc, "connect")
+    def test_lists_npcs_with_xp_and_preserves_missing_values(self, connect, _connection_string):
+        cursor = connect.return_value.__enter__.return_value.cursor.return_value
+        cursor.fetchone.return_value = (1, 4)
+        cursor.fetchall.return_value = [
+            MagicMock(NpcId=1, Name="Aliado", Experience=None),
+            MagicMock(NpcId=2, Name="Inimigo", Experience=0),
+        ]
+        self.assertEqual(main.list_npc_sheets(), {"results": [
+            {"id": 1, "name": "Aliado", "xp": None},
+            {"id": 2, "name": "Inimigo", "xp": 0},
+        ]})
+
+    @patch.object(main, "get_connection_string", return_value="connection")
+    @patch.object(main.pyodbc, "connect")
+    def test_empty_database_has_no_npcs(self, connect, _connection_string):
+        cursor = connect.return_value.__enter__.return_value.cursor.return_value
+        cursor.fetchone.return_value = (None, None)
+        self.assertEqual(main.list_npc_sheets(), {"results": []})
+        self.assertEqual(cursor.execute.call_count, 1)
+
+    @patch.object(main, "get_connection_string", return_value="connection")
+    @patch.object(main.pyodbc, "connect")
+    def test_old_table_without_xp_returns_null_without_migration(self, connect, _connection_string):
+        cursor = connect.return_value.__enter__.return_value.cursor.return_value
+        cursor.fetchone.return_value = (1, None)
+        cursor.fetchall.return_value = [MagicMock(NpcId=3, Name="Antigo", Experience=None)]
+        self.assertEqual(main.list_npc_sheets()["results"][0]["xp"], None)
+        self.assertIn("NULL AS Experience", cursor.execute.call_args.args[0])
+
+    @patch.object(main, "get_connection_string", side_effect=RuntimeError("configuração ausente"))
+    def test_database_error_is_reported(self, _connection_string):
+        with self.assertRaises(HTTPException) as raised:
+            main.list_npc_sheets()
+        self.assertEqual(raised.exception.status_code, 503)
+
+
 class MonsterTypeTests(unittest.TestCase):
     @patch.object(main.pyodbc, "connect")
     def test_adds_new_monster_type(self, connect):

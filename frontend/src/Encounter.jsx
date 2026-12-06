@@ -1,0 +1,262 @@
+import { useEffect, useRef, useState } from "react";
+import Navigation from "./Navigation.jsx";
+import { calculateEncounter } from "./encounterCalculation.js";
+
+const sourceUrl = "https://www.dndbeyond.com/sources/dnd/basic-rules-2014/building-combat-encounters";
+const formatNumber = new Intl.NumberFormat("pt-BR").format;
+
+async function loadJson(url, signal) {
+  const response = await fetch(url, { signal });
+  if (!response.ok) throw new Error("Não foi possível carregar os dados. Confira a API e o banco.");
+  return response.json();
+}
+
+async function loadMonsters(signal) {
+  const first = await loadJson("/api/monsters?page=1&page_size=100&sort_by=name_en", signal);
+  const pages = Math.ceil(first.total / first.page_size);
+  const remaining = await Promise.all(Array.from(
+    { length: Math.max(0, pages - 1) },
+    (_, index) => loadJson(`/api/monsters?page=${index + 2}&page_size=100&sort_by=name_en`, signal),
+  ));
+  return [first, ...remaining].flatMap((page) => page.results);
+}
+
+function CatalogPicker({ label, items, status, onAdd }) {
+  const [query, setQuery] = useState("");
+  const [selected, setSelected] = useState("");
+  const normalize = (value) => value.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
+  const term = normalize(query.trim());
+  const matches = items.filter((item) =>
+    normalize(`${item.name_pt || ""} ${item.name_en || item.name || ""}`).includes(term),
+  );
+  const selection = matches.find((item) => String(item.id) === selected);
+
+  return (
+    <div className="encounter-picker">
+      <label>
+        Buscar {label.toLowerCase()}
+        <input type="search" value={query} onChange={(event) => {
+          setQuery(event.target.value);
+          setSelected("");
+        }} placeholder="Nome" />
+      </label>
+      <label>
+        Selecionar {label.toLowerCase()}
+        <select value={selected} onChange={(event) => setSelected(event.target.value)} disabled={status !== "ready"}>
+          <option value="">
+            {status === "loading" ? "Carregando..." : status === "error" ? "Catálogo indisponível" : "Selecione"}
+          </option>
+          {matches.map((item) => (
+            <option key={item.id} value={item.id}>
+              {item.name_pt ? `${item.name_pt} (${item.name_en})` : item.name_en || item.name}
+              {item.xp == null ? " — XP não informado" : ` — ${formatNumber(item.xp)} XP`}
+            </option>
+          ))}
+        </select>
+      </label>
+      <button className="search-button" type="button" disabled={!selection} onClick={() => {
+        onAdd(selection);
+        setSelected("");
+      }}>
+        Adicionar {label.toLowerCase()}
+      </button>
+      {status === "ready" && items.length === 0 && <p>Nenhum {label.toLowerCase()} cadastrado.</p>}
+      {status === "ready" && items.length > 0 && matches.length === 0 && <p>Nenhum resultado para a busca.</p>}
+    </div>
+  );
+}
+
+export default function EncounterPage({ databaseStatus, statusText }) {
+  const [playerCount, setPlayerCount] = useState("4");
+  const [playerLevel, setPlayerLevel] = useState("1");
+  const [monsters, setMonsters] = useState([]);
+  const [npcs, setNpcs] = useState([]);
+  const [monsterStatus, setMonsterStatus] = useState("loading");
+  const [npcStatus, setNpcStatus] = useState("loading");
+  const [enemies, setEnemies] = useState([]);
+  const [allies, setAllies] = useState([]);
+  const nextKey = useRef(0);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    loadMonsters(controller.signal)
+      .then((items) => { if (!controller.signal.aborted) { setMonsters(items); setMonsterStatus("ready"); } })
+      .catch(() => { if (!controller.signal.aborted) setMonsterStatus("error"); });
+    loadJson("/api/npcs", controller.signal)
+      .then((data) => { if (!controller.signal.aborted) { setNpcs(data.results); setNpcStatus("ready"); } })
+      .catch(() => { if (!controller.signal.aborted) setNpcStatus("error"); });
+    return () => controller.abort();
+  }, []);
+
+  function addEnemy(item, kind) {
+    const key = nextKey.current++;
+    setEnemies((current) => [...current, {
+      key,
+      name: item.name_pt || item.name_en || item.name,
+      kind,
+      xp: item.xp == null ? "" : String(item.xp),
+      quantity: "1",
+      countForMultiplier: true,
+    }]);
+  }
+
+  function updateEnemy(key, field, value) {
+    setEnemies((current) => current.map((enemy) => enemy.key === key ? { ...enemy, [field]: value } : enemy));
+  }
+
+  function addAlly(item) {
+    const key = nextKey.current++;
+    setAllies((current) => [...current, {
+      key,
+      name: item.name,
+      level: "",
+    }]);
+  }
+
+  const parseNumber = (value) => value === "" ? NaN : Number(value);
+  const players = { quantity: parseNumber(playerCount), level: parseNumber(playerLevel) };
+  const allyLevels = allies.map((ally) => parseNumber(ally.level));
+  const enemyValues = enemies.map((enemy) => ({
+    xp: enemy.xp === "" ? NaN : Number(enemy.xp),
+    quantity: enemy.quantity === "" ? NaN : Number(enemy.quantity),
+    countForMultiplier: enemy.countForMultiplier,
+  }));
+  let result;
+  let validationError = "";
+  try {
+    result = calculateEncounter(players, allyLevels, enemyValues);
+  } catch (error) {
+    validationError = error.message;
+  }
+  const difficultyNames = ["Fácil", "Médio", "Difícil", "Mortal"];
+
+  return (
+    <main className="page-shell monsters-shell">
+      <header className="topbar">
+        <a className="brand" href="/" aria-label="Mesa do Mestre - início">
+          <span className="brand-die" aria-hidden="true">20</span>
+          <span>MESA DO MESTRE</span>
+        </a>
+        <Navigation activePage="encounter" />
+        <div className={`connection-status ${databaseStatus}`}>
+          <span className="status-dot" />{statusText}
+        </div>
+      </header>
+
+      <section className="monster-heading">
+        <p className="eyebrow"><span /> SIMULAÇÃO DE ENCONTRO</p>
+        <h1>Encontro</h1>
+        <p className="intro">Avalie o combate com as regras de D&amp;D 5e de 2014.</p>
+      </section>
+
+      <div className="encounter-layout">
+        <section className="encounter-panel">
+          <h2>Aventureiros</h2>
+          <p>Informe a quantidade de jogadores e o nível compartilhado dos personagens.</p>
+          <div className="encounter-row">
+            <label>Quantidade de jogadores
+              <input type="number" min="1" step="1" value={playerCount}
+                onChange={(event) => setPlayerCount(event.target.value)} />
+            </label>
+            <label>Nível dos jogadores
+              <input type="number" min="1" max="20" step="1" value={playerLevel}
+                onChange={(event) => setPlayerLevel(event.target.value)} />
+            </label>
+          </div>
+        </section>
+
+        <section className="encounter-panel">
+          <h2>Monstros</h2>
+          <CatalogPicker label="Monstro" items={monsters} status={monsterStatus} onAdd={(item) => addEnemy(item, "Monstro")} />
+          {monsterStatus === "error" && <p className="error-message" role="alert">Não foi possível carregar o bestiário.</p>}
+        </section>
+
+        <section className="encounter-panel">
+          <h2>NPCs</h2>
+          <p>Escolha o lado e selecione um NPC cadastrado em <a href="/fichas/criar">Criar NPC</a>.</p>
+          <NpcPicker items={npcs} status={npcStatus} onAddAlly={addAlly} onAddEnemy={(item) => addEnemy(item, "NPC")} />
+          {npcStatus === "error" && <p className="error-message" role="alert">Não foi possível carregar os NPCs.</p>}
+          {allies.length > 0 && <h3>Aliados</h3>}
+          {allies.map((ally) => (
+            <div className="encounter-row" key={ally.key}>
+              <strong>{ally.name}</strong>
+              <label>Nível equivalente (1 a 20)
+                <input type="number" min="1" max="20" step="1" value={ally.level}
+                  onChange={(event) => setAllies((current) => current.map((item) =>
+                    item.key === ally.key ? { ...item, level: event.target.value } : item))}
+                />
+              </label>
+              <button className="cell-action cancel" type="button" aria-label={`Remover aliado ${ally.name}`}
+                onClick={() => setAllies((current) => current.filter((item) => item.key !== ally.key))}>Remover</button>
+            </div>
+          ))}
+          {allies.length > 0 && <p>O nível equivalente é uma estimativa definida pelo mestre.</p>}
+        </section>
+
+        <section className="encounter-panel">
+          <h2>Inimigos</h2>
+          <p>O XP pode ser ajustado para esta simulação, sem alterar o cadastro.</p>
+          {!enemies.length && <p>Adicione monstros ou NPCs inimigos.</p>}
+          {enemies.map((enemy) => (
+            <div className="encounter-enemy" key={enemy.key}>
+              <div className="encounter-row">
+                <strong>{enemy.name} <small>({enemy.kind})</small></strong>
+                <label>Quantidade
+                  <input type="number" min="1" step="1" value={enemy.quantity}
+                    onChange={(event) => updateEnemy(enemy.key, "quantity", event.target.value)} />
+                </label>
+                <label>XP por inimigo
+                  <input type="number" min="0" step="1" value={enemy.xp}
+                    onChange={(event) => updateEnemy(enemy.key, "xp", event.target.value)} />
+                </label>
+                <button className="cell-action cancel" type="button" aria-label={`Remover inimigo ${enemy.name}`}
+                  onClick={() => setEnemies((current) => current.filter((item) => item.key !== enemy.key))}>Remover</button>
+              </div>
+              <label className="encounter-checkbox">
+                <input type="checkbox" checked={enemy.countForMultiplier}
+                  onChange={(event) => updateEnemy(enemy.key, "countForMultiplier", event.target.checked)} />
+                Contar para o multiplicador de inimigos
+              </label>
+            </div>
+          ))}
+          {enemies.length > 0 && <p>O mestre pode desmarcar inimigos muito mais fracos que não contribuam significativamente para a dificuldade. Seu XP permanece no total.</p>}
+        </section>
+
+        <section className="encounter-panel encounter-result" aria-live="polite">
+          <h2>Resultado</h2>
+          {validationError && <p className="error-message">{validationError}</p>}
+          {!validationError && !enemies.length && <p>Adicione ao menos um inimigo para avaliar o encontro.</p>}
+          {!validationError && enemies.length > 0 && (
+            <>
+              <p className="encounter-difficulty">{result.difficulty}</p>
+              <p>XP dos inimigos: <strong>{formatNumber(result.totalXp)}</strong> · {result.count} para o multiplicador · × {result.multiplier} · XP ajustado: <strong>{formatNumber(result.adjustedXp)}</strong></p>
+              <p>Limiares do grupo: {difficultyNames.map((name, index) => `${name} ${formatNumber(result.thresholds[index])}`).join(" · ")} XP</p>
+              <p>O XP ajustado serve apenas para estimar a dificuldade; o XP concedido é o total sem multiplicador. Terreno, recursos e estratégia podem mudar o resultado.</p>
+            </>
+          )}
+        </section>
+      </div>
+
+      <p className="source-note">
+        Estimativa baseada nas <a href={sourceUrl} target="_blank" rel="noreferrer">regras oficiais de encontros de 2014</a>. Os níveis equivalentes de NPCs aliados são escolhidos pelo mestre.
+      </p>
+      <footer><span>FEITO PARA QUEM CONDUZ A AVENTURA</span><span>DnD · MESA DO MESTRE</span></footer>
+    </main>
+  );
+}
+
+function NpcPicker({ items, status, onAddAlly, onAddEnemy }) {
+  const [side, setSide] = useState("ally");
+  return (
+    <>
+      <label className="encounter-side">Lado do NPC
+        <select value={side} onChange={(event) => setSide(event.target.value)}>
+          <option value="ally">Aventureiros</option>
+          <option value="enemy">Inimigos</option>
+        </select>
+      </label>
+      <CatalogPicker label="NPC" items={items} status={status}
+        onAdd={(item) => side === "ally" ? onAddAlly(item) : onAddEnemy(item)} />
+    </>
+  );
+}

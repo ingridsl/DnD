@@ -293,7 +293,7 @@ export default function SheetPage({ mode, databaseStatus, statusText }) {
       </header>
 
       <section className="monster-heading">
-        <p className="eyebrow"><span /> GERENCIAMENTO DE FICHA</p>
+        <p className="eyebrow"><span /> SIMULAÇÃO DE ENCONTRO</p>
         <h1>{content.title}</h1>
         <p className="intro">{content.description}</p>
       </section>
