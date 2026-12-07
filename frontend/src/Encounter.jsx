@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import Navigation from "./Navigation.jsx";
 import { calculateEncounter } from "./encounterCalculation.js";
+import EncounterNpcSpells from "./EncounterNpcSpells.jsx";
 
 const sourceUrl = "https://www.dndbeyond.com/sources/dnd/basic-rules-2014/building-combat-encounters";
 const formatNumber = new Intl.NumberFormat("pt-BR").format;
@@ -93,6 +94,15 @@ export default function EncounterPage({ databaseStatus, statusText }) {
   const [npcStatus, setNpcStatus] = useState("loading");
   const [enemies, setEnemies] = useState([]);
   const [allies, setAllies] = useState([]);
+  const [encounters, setEncounters] = useState([]);
+  const [encounterId, setEncounterId] = useState("");
+  const [encounterName, setEncounterName] = useState("");
+  const [encounterError, setEncounterError] = useState("");
+  const [listError, setListError] = useState("");
+  const [saveMessage, setSaveMessage] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [generation, setGeneration] = useState(0);
+  const [loadingNpcs, setLoadingNpcs] = useState({});
   const [summaryExpanded, setSummaryExpanded] = useState(true);
   const nextKey = useRef(0);
 
@@ -104,6 +114,9 @@ export default function EncounterPage({ databaseStatus, statusText }) {
     loadJson("/api/npcs", controller.signal)
       .then((data) => { if (!controller.signal.aborted) { setNpcs(data.results); setNpcStatus("ready"); } })
       .catch(() => { if (!controller.signal.aborted) setNpcStatus("error"); });
+    loadJson("/api/encounters", controller.signal)
+      .then((data) => { if (!controller.signal.aborted) setEncounters(data.results); })
+      .catch(() => { if (!controller.signal.aborted) setListError("Não foi possível carregar a lista de encontros."); });
     return () => controller.abort();
   }, []);
 
@@ -113,9 +126,13 @@ export default function EncounterPage({ databaseStatus, statusText }) {
       key,
       name: item.name_pt || item.name_en || item.name,
       kind,
+      id: item.id,
+      pageEn: item.page_en,
+      pagePt: item.page_pt,
       xp: item.xp == null ? "" : String(item.xp),
       quantity: "1",
       countForMultiplier: true,
+      usedSlots: {},
     }]);
   }
 
@@ -127,9 +144,92 @@ export default function EncounterPage({ databaseStatus, statusText }) {
     const key = nextKey.current++;
     setAllies((current) => [...current, {
       key,
+      id: item.id,
       name: item.name,
       level: "",
+      autoFillLevel: true,
+      usedSlots: {},
     }]);
+  }
+
+  function updateAlly(key, field, value) {
+    setAllies((current) => current.map((ally) => ally.key === key ? { ...ally, [field]: value } : ally));
+  }
+
+  function setNpcLoading(key, loading) {
+    setLoadingNpcs((current) => {
+      const next = { ...current };
+      if (loading) next[key] = true;
+      else delete next[key];
+      return next;
+    });
+  }
+
+  async function selectEncounter(id) {
+    if ((encounterName || allies.length || enemies.length || playerCount !== "4" || playerLevel !== "1") &&
+      !window.confirm("As alterações não salvas serão perdidas. Continuar?")) return;
+    setEncounterError("");
+    setSaveMessage("");
+    if (!id) {
+      setEncounterId("");
+      setEncounterName("");
+      setPlayerCount("4");
+      setPlayerLevel("1");
+      setAllies([]);
+      setEnemies([]);
+      nextKey.current = 0;
+      setGeneration((value) => value + 1);
+      return;
+    }
+    setBusy(true);
+    try {
+      const saved = await loadJson(`/api/encounters/${id}`);
+      setEncounterId(String(saved.id));
+      setEncounterName(saved.name);
+      setPlayerCount(saved.data.playerCount);
+      setPlayerLevel(saved.data.playerLevel);
+      setAllies(saved.data.allies);
+      setEnemies(saved.data.enemies);
+      nextKey.current = Math.max(-1, ...saved.data.allies.map((ally) => ally.key),
+        ...saved.data.enemies.map((enemy) => enemy.key)) + 1;
+      setGeneration((value) => value + 1);
+    } catch (error) {
+      setEncounterError(error.message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function saveEncounter(event) {
+    event.preventDefault();
+    setEncounterError("");
+    setSaveMessage("");
+    if (!encounterName.trim()) {
+      setEncounterError("Informe um nome para o encontro.");
+      return;
+    }
+    setBusy(true);
+    try {
+      const response = await fetch(encounterId ? `/api/encounters/${encounterId}` : "/api/encounters", {
+        method: encounterId ? "PATCH" : "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          name: encounterName.trim(),
+          data: { playerCount, playerLevel, allies, enemies },
+        }),
+      });
+      if (!response.ok) throw new Error("Não foi possível salvar o encontro. Confira a API e o banco.");
+      const saved = await response.json();
+      setEncounterId(String(saved.id));
+      setEncounterName(saved.name);
+      setEncounters((current) => [...current.filter((item) => item.id !== saved.id), saved]
+        .sort((a, b) => a.name.localeCompare(b.name, "pt-BR")));
+      setSaveMessage("Encontro salvo.");
+    } catch (error) {
+      setEncounterError(error.message);
+    } finally {
+      setBusy(false);
+    }
   }
 
   const parseNumber = (value) => value === "" ? NaN : Number(value);
@@ -170,6 +270,32 @@ export default function EncounterPage({ databaseStatus, statusText }) {
 
       <div className="encounter-layout">
         <section className="encounter-panel">
+          <h2>Encontros salvos</h2>
+          <label>Carregar encontro
+            <select value={encounterId} disabled={busy} onChange={(event) => selectEncounter(event.target.value)}>
+              <option value="">Novo encontro</option>
+              {encounters.map((encounter) => (
+                <option key={encounter.id} value={encounter.id}>{encounter.name}</option>
+              ))}
+            </select>
+          </label>
+          {listError && <p className="error-message" role="alert">{listError}</p>}
+          <form onSubmit={saveEncounter}>
+            <label>Nome do encontro
+              <input maxLength="100" value={encounterName} onChange={(event) => setEncounterName(event.target.value)} />
+            </label>
+            <div className="encounter-save-actions">
+              <button type="submit" className="search-button" disabled={busy || Object.keys(loadingNpcs).length > 0}>Salvar encontro</button>
+              <button type="button" className="cell-action cancel" disabled={busy}
+                onClick={() => selectEncounter("")}>Novo encontro</button>
+            </div>
+          </form>
+          {Object.keys(loadingNpcs).length > 0 && <p role="status">Carregando fichas dos NPCs antes de salvar...</p>}
+          {encounterError && <p className="error-message" role="alert">{encounterError}</p>}
+          {saveMessage && <p role="status">{saveMessage}</p>}
+        </section>
+
+        <section className="encounter-panel">
           <h2>Aventureiros</h2>
           <p>Informe a quantidade de jogadores e o nível compartilhado dos personagens.</p>
           <div className="encounter-row">
@@ -197,16 +323,25 @@ export default function EncounterPage({ databaseStatus, statusText }) {
           {npcStatus === "error" && <p className="error-message" role="alert">Não foi possível carregar os NPCs.</p>}
           {allies.length > 0 && <h3>Aliados</h3>}
           {allies.map((ally) => (
-            <div className="encounter-row" key={ally.key}>
-              <strong>{ally.name}</strong>
-              <label>Nível equivalente (1 a 20)
-                <input type="number" min="1" max="20" step="1" value={ally.level}
-                  onChange={(event) => setAllies((current) => current.map((item) =>
-                    item.key === ally.key ? { ...item, level: event.target.value } : item))}
-                />
-              </label>
-              <button className="cell-action cancel" type="button" aria-label={`Remover aliado ${ally.name}`}
-                onClick={() => setAllies((current) => current.filter((item) => item.key !== ally.key))}>Remover</button>
+            <div className="encounter-enemy" key={`${generation}-${ally.key}`}>
+              <div className="encounter-row">
+                <strong>{ally.name}</strong>
+                <label>Nível equivalente (1 a 20)
+                  <input type="number" min="1" max="20" step="1" value={ally.level}
+                    onChange={(event) => setAllies((current) => current.map((item) =>
+                      item.key === ally.key ? { ...item, level: event.target.value, autoFillLevel: false } : item))}
+                  />
+                </label>
+                <button className="cell-action cancel" type="button" aria-label={`Remover aliado ${ally.name}`}
+                  onClick={() => setAllies((current) => current.filter((item) => item.key !== ally.key))}>Remover</button>
+              </div>
+              <EncounterNpcSpells npcId={ally.id} quantity="1" participant="aliado"
+                usedSlots={ally.usedSlots} onUsedSlotsChange={(slots) => updateAlly(ally.key, "usedSlots", slots)}
+                onLoadingChange={(loading) => setNpcLoading(`${generation}-${ally.key}`, loading)}
+                onClassLevel={(level) => setAllies((current) => current.map((item) =>
+                  item.key === ally.key && item.autoFillLevel
+                    ? { ...item, level: String(level), autoFillLevel: false } : item))}
+              />
             </div>
           ))}
           {allies.length > 0 && <p>O nível equivalente é uma estimativa definida pelo mestre.</p>}
@@ -217,7 +352,7 @@ export default function EncounterPage({ databaseStatus, statusText }) {
           <p>O XP pode ser ajustado para esta simulação, sem alterar o cadastro.</p>
           {!enemies.length && <p>Adicione monstros ou NPCs inimigos.</p>}
           {enemies.map((enemy) => (
-            <div className="encounter-enemy" key={enemy.key}>
+            <div className="encounter-enemy" key={`${generation}-${enemy.key}`}>
               <div className="encounter-row">
                 <strong>{enemy.name} <small>({enemy.kind})</small></strong>
                 <label>Quantidade
@@ -231,11 +366,19 @@ export default function EncounterPage({ databaseStatus, statusText }) {
                 <button className="cell-action cancel" type="button" aria-label={`Remover inimigo ${enemy.name}`}
                   onClick={() => setEnemies((current) => current.filter((item) => item.key !== enemy.key))}>Remover</button>
               </div>
+              {enemy.kind === "Monstro" && (
+                <p>Livro: PT {enemy.pagePt ?? "não informado"} · EN {enemy.pageEn ?? "não informado"}</p>
+              )}
               <label className="encounter-checkbox">
                 <input type="checkbox" checked={enemy.countForMultiplier}
                   onChange={(event) => updateEnemy(enemy.key, "countForMultiplier", event.target.checked)} />
                 Contar para o multiplicador de inimigos
               </label>
+              {enemy.kind === "NPC" && (
+                <EncounterNpcSpells npcId={enemy.id} quantity={enemy.quantity}
+                  usedSlots={enemy.usedSlots} onUsedSlotsChange={(slots) => updateEnemy(enemy.key, "usedSlots", slots)}
+                  onLoadingChange={(loading) => setNpcLoading(`${generation}-${enemy.key}`, loading)} />
+              )}
             </div>
           ))}
           {enemies.length > 0 && <p>O mestre pode desmarcar inimigos muito mais fracos que não contribuam significativamente para a dificuldade. Seu XP permanece no total.</p>}

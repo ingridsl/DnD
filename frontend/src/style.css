@@ -818,6 +818,17 @@ input[type="checkbox"]:disabled {
   justify-self: start;
 }
 
+.encounter-save-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 12px;
+}
+
+.encounter-panel form {
+  margin-top: 12px;
+}
+
 .encounter-side {
   margin-bottom: 12px;
 }
@@ -851,6 +862,27 @@ input[type="checkbox"]:disabled {
   gap: 8px;
   color: #b6aec4;
   font-size: 11px;
+}
+
+.encounter-spells ul {
+  padding-left: 20px;
+  color: #b6aec4;
+  font-size: 12px;
+  line-height: 1.8;
+}
+
+.encounter-spells label {
+  max-width: 180px;
+}
+
+.encounter-slot-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 10px 0;
+  color: #b6aec4;
+  font-size: 12px;
 }
 
 .encounter-panel .encounter-difficulty {
@@ -893,7 +925,7 @@ input[type="checkbox"]:disabled {
   padding: 12px 14px;
   position: fixed;
   z-index: 15;
-  right: max(16px, env(safe-area-inset-right));
+  left: max(16px, env(safe-area-inset-left));
   bottom: max(16px, env(safe-area-inset-bottom));
   border-color: #49365f;
   background: #17121f;

@@ -26,6 +26,8 @@ Copy-Item .env.example .env
 Edite `backend/.env` com usuário e senha do SQL Server. A API carrega esse arquivo ao iniciar:
 
 ```powershell
+cd backend
+
 uvicorn main:app --reload --port 8002
 ```
 
@@ -70,7 +72,9 @@ Na base da ficha, escolha preenchimento manual, um monstro do bestiário ou uma 
 
 ## Simulação de encontros
 
-Em `/fichas/partida`, informe a quantidade de jogadores e o nível compartilhado dos personagens, acrescente monstros do bestiário e selecione NPCs cadastrados como aliados ou inimigos. Para cada aliado, o mestre informa um nível equivalente estimado; inimigos usam o XP cadastrado, que pode ser preenchido ou ajustado na simulação sem alterar a ficha. A página usa os limiares por nível e o multiplicador de quantidade e tamanho do grupo das [regras oficiais de 2014](https://www.dndbeyond.com/sources/dnd/basic-rules-2014/building-combat-encounters). Inimigos muito mais fracos podem ser excluídos manualmente da contagem do multiplicador, mantendo seu XP no total. O XP ajustado avalia a dificuldade, não a recompensa; o resultado é uma estimativa e não considera automaticamente terreno, recursos ou estratégia. A simulação não é salva.
+Em `/fichas/partida`, informe a quantidade de jogadores e o nível compartilhado dos personagens, acrescente monstros do bestiário e selecione NPCs cadastrados como aliados ou inimigos. O nível de classe de NPCs aliados é preenchido automaticamente quando disponível e pode ser ajustado como nível equivalente; fichas sem classe precisam de um nível estimado pelo mestre. Inimigos usam o XP cadastrado, que pode ser preenchido ou ajustado na simulação sem alterar a ficha. A página usa os limiares por nível e o multiplicador de quantidade e tamanho do grupo das [regras oficiais de 2014](https://www.dndbeyond.com/sources/dnd/basic-rules-2014/building-combat-encounters). Inimigos muito mais fracos podem ser excluídos manualmente da contagem do multiplicador, mantendo seu XP no total. O XP ajustado avalia a dificuldade, não a recompensa; o resultado é uma estimativa e não considera automaticamente terreno, recursos ou estratégia.
+
+Monstros exibem as páginas cadastradas em português e inglês. NPCs aliados ou inimigos com ficha de classe mostram truques e magias por círculo, com links para as referências e espaços de magia para marcar. Os espaços começam com os valores restantes da ficha e são independentes para cada NPC. Nomeie e salve o encontro para conservar seus participantes e espaços marcados; selecione-o em **Carregar encontro** para continuar a edição e salvar novamente. As alterações não modificam as fichas originais.
 
 ## Compêndio de feitiços e equipamentos
 

@@ -485,5 +485,64 @@ class MonsterSortingTests(unittest.TestCase):
         self.assertNotIn("NameEnglish ASC, NameEnglish ASC", query)
 
 
+class EncounterTests(unittest.TestCase):
+    def encounter(self):
+        return main.EncounterSave.model_validate({
+            "name": "  Emboscada  ",
+            "data": {
+                "playerCount": "4", "playerLevel": "3",
+                "allies": [{
+                    "key": 0, "id": 8, "name": "Maga", "level": "3",
+                    "usedSlots": {"default": [[False, True]], "1": [[True, True]]},
+                }],
+                "enemies": [{
+                    "key": 1, "id": 4, "name": "Ogro", "kind": "Monstro",
+                    "xp": "450", "quantity": "2", "countForMultiplier": False,
+                    "pagePt": 237,
+                }],
+            },
+        })
+
+    @patch.object(main, "get_connection_string", return_value="connection")
+    @patch.object(main.pyodbc, "connect")
+    def test_create_and_load_preserve_participants_and_spell_slots(self, connect, _connection_string):
+        connection = MagicMock()
+        cursor = connection.cursor.return_value
+        connect.return_value.__enter__.return_value = connection
+        cursor.fetchone.return_value = (17,)
+        encounter = self.encounter()
+
+        self.assertEqual(main.create_encounter(encounter), {"id": 17, "name": "Emboscada"})
+        encoded = cursor.execute.call_args.args[1][1]
+        self.assertEqual(json.loads(encoded)["allies"][0]["usedSlots"]["1"], [[True, True]])
+        self.assertFalse(json.loads(encoded)["enemies"][0]["countForMultiplier"])
+        connection.commit.assert_called_once()
+
+        cursor.fetchone.side_effect = [(1,), MagicMock(Name="Emboscada", EncounterData=encoded)]
+        result = main.get_encounter(17)
+        self.assertEqual(result["data"], encounter.data.model_dump(by_alias=True))
+
+    @patch.object(main, "get_connection_string", return_value="connection")
+    @patch.object(main.pyodbc, "connect")
+    def test_update_missing_encounter_reports_not_found(self, connect, _connection_string):
+        connection = MagicMock()
+        connect.return_value.__enter__.return_value = connection
+        connection.cursor.return_value.rowcount = 0
+        with self.assertRaises(HTTPException) as raised:
+            main.update_encounter(42, self.encounter())
+        self.assertEqual(raised.exception.status_code, 404)
+        connection.commit.assert_not_called()
+
+    def test_rejects_duplicate_participant_keys_and_blank_name(self):
+        data = self.encounter().model_dump(by_alias=True)
+        data["data"]["enemies"][0]["key"] = 0
+        with self.assertRaises(ValueError):
+            main.EncounterSave.model_validate(data)
+        data["data"]["enemies"][0]["key"] = 1
+        data["name"] = "   "
+        with self.assertRaises(ValueError):
+            main.EncounterSave.model_validate(data)
+
+
 if __name__ == "__main__":
     unittest.main()

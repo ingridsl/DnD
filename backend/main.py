@@ -811,3 +811,150 @@ def update_npc_sheet(npc_id: int, sheet: NpcSheetCreate) -> dict[str, int | str]
         logger.exception("Falha ao atualizar a ficha de NPC")
         raise HTTPException(status_code=503, detail="Não foi possível atualizar a ficha.") from error
     return {"id": npc_id, "name": name}
+
+
+class EncounterAlly(BaseModel):
+    key: int = Field(ge=0)
+    id: int = Field(gt=0)
+    name: str = Field(min_length=1, max_length=100)
+    level: str = Field(max_length=100)
+    used_slots: dict[str, list[list[bool]]] = Field(default_factory=dict, alias="usedSlots")
+
+
+class EncounterEnemy(BaseModel):
+    key: int = Field(ge=0)
+    id: int = Field(gt=0)
+    name: str = Field(min_length=1, max_length=100)
+    kind: Literal["Monstro", "NPC"]
+    xp: str = Field(max_length=100)
+    quantity: str = Field(max_length=100)
+    count_for_multiplier: bool = Field(alias="countForMultiplier")
+    page_en: int | None = Field(default=None, alias="pageEn")
+    page_pt: int | None = Field(default=None, alias="pagePt")
+    used_slots: dict[str, list[list[bool]]] = Field(default_factory=dict, alias="usedSlots")
+
+
+class EncounterData(BaseModel):
+    player_count: str = Field(max_length=100, alias="playerCount")
+    player_level: str = Field(max_length=100, alias="playerLevel")
+    allies: list[EncounterAlly]
+    enemies: list[EncounterEnemy]
+
+    @model_validator(mode="after")
+    def unique_keys(self):
+        keys = [item.key for item in [*self.allies, *self.enemies]]
+        if len(keys) != len(set(keys)):
+            raise ValueError("Os participantes devem ter identificadores distintos.")
+        return self
+
+
+class EncounterSave(BaseModel):
+    name: str = Field(min_length=1, max_length=100)
+    data: EncounterData
+
+    @field_validator("name")
+    @classmethod
+    def nonempty_name(cls, name: str) -> str:
+        name = name.strip()
+        if not name:
+            raise ValueError("Informe o nome do encontro.")
+        return name
+
+
+def initialize_encounters(cursor) -> None:
+    cursor.execute(
+        """
+        IF OBJECT_ID(N'dbo.Encounters', N'U') IS NULL
+        BEGIN
+            DECLARE @lock_result INT;
+            EXEC @lock_result = sys.sp_getapplock
+                @Resource = N'dbo.Encounters initialization',
+                @LockMode = N'Exclusive',
+                @LockOwner = N'Transaction',
+                @LockTimeout = 5000;
+            IF @lock_result < 0
+                THROW 50001, 'Could not initialize Encounters.', 1;
+            IF OBJECT_ID(N'dbo.Encounters', N'U') IS NULL
+                CREATE TABLE dbo.Encounters (
+                    EncounterId INT IDENTITY(1,1) PRIMARY KEY,
+                    Name NVARCHAR(100) NOT NULL,
+                    EncounterData NVARCHAR(MAX) NOT NULL
+                );
+        END;
+        """
+    )
+
+
+@app.get("/api/encounters")
+def list_encounters() -> dict[str, list[dict[str, object]]]:
+    try:
+        with pyodbc.connect(get_connection_string(), timeout=5) as connection:
+            cursor = connection.cursor()
+            cursor.execute("SELECT OBJECT_ID(N'dbo.Encounters', N'U')")
+            if cursor.fetchone()[0] is None:
+                return {"results": []}
+            cursor.execute("SELECT EncounterId, Name FROM dbo.Encounters ORDER BY Name, EncounterId")
+            return {"results": [{"id": row.EncounterId, "name": row.Name} for row in cursor.fetchall()]}
+    except (pyodbc.Error, RuntimeError) as error:
+        logger.exception("Falha ao consultar os encontros")
+        raise HTTPException(status_code=503, detail="Não foi possível consultar os encontros.") from error
+
+
+@app.get("/api/encounters/{encounter_id}")
+def get_encounter(encounter_id: int) -> dict[str, object]:
+    try:
+        with pyodbc.connect(get_connection_string(), timeout=5) as connection:
+            cursor = connection.cursor()
+            cursor.execute("SELECT OBJECT_ID(N'dbo.Encounters', N'U')")
+            if cursor.fetchone()[0] is None:
+                raise HTTPException(status_code=404, detail="Encontro não encontrado.")
+            cursor.execute("SELECT Name, EncounterData FROM dbo.Encounters WHERE EncounterId = ?", (encounter_id,))
+            row = cursor.fetchone()
+            if row is None:
+                raise HTTPException(status_code=404, detail="Encontro não encontrado.")
+            try:
+                data = EncounterData.model_validate_json(row.EncounterData)
+            except ValueError as error:
+                logger.exception("Dados inválidos no encontro %s", encounter_id)
+                raise HTTPException(status_code=503, detail="Os dados deste encontro estão inválidos.") from error
+            return {"id": encounter_id, "name": row.Name, "data": data.model_dump(by_alias=True)}
+    except (pyodbc.Error, RuntimeError) as error:
+        logger.exception("Falha ao carregar o encontro %s", encounter_id)
+        raise HTTPException(status_code=503, detail="Não foi possível carregar o encontro.") from error
+
+
+@app.post("/api/encounters", status_code=201)
+def create_encounter(encounter: EncounterSave) -> dict[str, int | str]:
+    try:
+        with pyodbc.connect(get_connection_string(), timeout=5) as connection:
+            cursor = connection.cursor()
+            initialize_encounters(cursor)
+            cursor.execute(
+                "INSERT INTO dbo.Encounters (Name, EncounterData) OUTPUT INSERTED.EncounterId VALUES (?, ?)",
+                (encounter.name, encounter.data.model_dump_json(by_alias=True)),
+            )
+            encounter_id = cursor.fetchone()[0]
+            connection.commit()
+    except (pyodbc.Error, RuntimeError) as error:
+        logger.exception("Falha ao salvar o encontro")
+        raise HTTPException(status_code=503, detail="Não foi possível salvar o encontro.") from error
+    return {"id": encounter_id, "name": encounter.name}
+
+
+@app.patch("/api/encounters/{encounter_id}")
+def update_encounter(encounter_id: int, encounter: EncounterSave) -> dict[str, int | str]:
+    try:
+        with pyodbc.connect(get_connection_string(), timeout=5) as connection:
+            cursor = connection.cursor()
+            initialize_encounters(cursor)
+            cursor.execute(
+                "UPDATE dbo.Encounters SET Name = ?, EncounterData = ? WHERE EncounterId = ?",
+                (encounter.name, encounter.data.model_dump_json(by_alias=True), encounter_id),
+            )
+            if cursor.rowcount == 0:
+                raise HTTPException(status_code=404, detail="Encontro não encontrado.")
+            connection.commit()
+    except (pyodbc.Error, RuntimeError) as error:
+        logger.exception("Falha ao atualizar o encontro %s", encounter_id)
+        raise HTTPException(status_code=503, detail="Não foi possível atualizar o encontro.") from error
+    return {"id": encounter_id, "name": encounter.name}
