@@ -100,6 +100,7 @@ export default function EncounterPage({ databaseStatus, statusText }) {
   const [encounterError, setEncounterError] = useState("");
   const [listError, setListError] = useState("");
   const [saveMessage, setSaveMessage] = useState("");
+  const [savedSnapshot, setSavedSnapshot] = useState("");
   const [busy, setBusy] = useState(false);
   const [generation, setGeneration] = useState(0);
   const [loadingNpcs, setLoadingNpcs] = useState({});
@@ -210,13 +211,14 @@ export default function EncounterPage({ databaseStatus, statusText }) {
     }
     setBusy(true);
     try {
+      const payload = JSON.stringify({
+        name: encounterName.trim(),
+        data: { playerCount, playerLevel, allies, enemies },
+      });
       const response = await fetch(encounterId ? `/api/encounters/${encounterId}` : "/api/encounters", {
         method: encounterId ? "PATCH" : "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          name: encounterName.trim(),
-          data: { playerCount, playerLevel, allies, enemies },
-        }),
+        body: payload,
       });
       if (!response.ok) throw new Error("Não foi possível salvar o encontro. Confira a API e o banco.");
       const saved = await response.json();
@@ -224,6 +226,7 @@ export default function EncounterPage({ databaseStatus, statusText }) {
       setEncounterName(saved.name);
       setEncounters((current) => [...current.filter((item) => item.id !== saved.id), saved]
         .sort((a, b) => a.name.localeCompare(b.name, "pt-BR")));
+      setSavedSnapshot(payload);
       setSaveMessage("Encontro salvo.");
     } catch (error) {
       setEncounterError(error.message);
@@ -248,6 +251,10 @@ export default function EncounterPage({ databaseStatus, statusText }) {
     validationError = error.message;
   }
   const difficultyNames = ["Fácil", "Médio", "Difícil", "Mortal"];
+  const currentSnapshot = JSON.stringify({
+    name: encounterName.trim(),
+    data: { playerCount, playerLevel, allies, enemies },
+  });
 
   return (
     <main className={`page-shell monsters-shell${enemies.length ? " encounter-with-summary" : ""}`}>
@@ -292,7 +299,7 @@ export default function EncounterPage({ databaseStatus, statusText }) {
           </form>
           {Object.keys(loadingNpcs).length > 0 && <p role="status">Carregando fichas dos NPCs antes de salvar...</p>}
           {encounterError && <p className="error-message" role="alert">{encounterError}</p>}
-          {saveMessage && <p role="status">{saveMessage}</p>}
+          {saveMessage && currentSnapshot === savedSnapshot && <p role="status">{saveMessage}</p>}
         </section>
 
         <section className="encounter-panel">

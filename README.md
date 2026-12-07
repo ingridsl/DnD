@@ -76,6 +76,8 @@ Em `/fichas/partida`, informe a quantidade de jogadores e o nível compartilhado
 
 Monstros exibem as páginas cadastradas em português e inglês. NPCs aliados ou inimigos com ficha de classe mostram truques e magias por círculo, com links para as referências e espaços de magia para marcar. Os espaços começam com os valores restantes da ficha e são independentes para cada NPC. Nomeie e salve o encontro para conservar seus participantes e espaços marcados; selecione-o em **Carregar encontro** para continuar a edição e salvar novamente. As alterações não modificam as fichas originais.
 
+As magias e a progressão de cada NPC são consultadas novamente ao carregar o encontro, usando sua ficha atual.
+
 ## Compêndio de feitiços e equipamentos
 
 As páginas `/feiticos`, `/armas` e `/escudos` exibem listas pesquisáveis com dados básicos e links externos nos nomes. A lista de armas indica o atributo para o ataque: Força para ataques corpo a corpo, Destreza para armas à distância e Força ou Destreza para armas com acuidade. O bônus total também depende da proficiência e dos demais valores do personagem. Os feitiços vêm do SRD 5.1 via [Open5e](https://api.open5e.com/v1/spells/?document__slug=wotc-srd); armas e escudos usam os dados das regras de 2014 da [D&D 5e API](https://www.dnd5eapi.co/). O backend consulta essas fontes ao carregar cada catálogo, portanto é necessária conexão à internet. As referências externas podem estar em inglês.
