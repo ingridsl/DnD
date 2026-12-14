@@ -40,9 +40,19 @@ async function loadMonsters(signal) {
   return [first, ...remaining].flatMap((page) => page.results);
 }
 
+function EyeIcon({ open }) {
+  return (
+    <svg aria-hidden="true" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+      <path d="M1 12s4-7 11-7 11 7 11 7-4 7-11 7S1 12 1 12z" />
+      <circle cx="12" cy="12" r="3" />
+      {!open && <path d="M1 1l22 22" />}
+    </svg>
+  );
+}
+
 function SpellArrow({ name, open, panelId, onToggle }) {
   return (
-    <button className="spell-arrow" type="button" aria-expanded={open} aria-controls={panelId}
+    <button className="icon-round" type="button" aria-expanded={open} aria-controls={panelId}
       aria-label={`${open ? "Ocultar" : "Mostrar"} magias de ${name}`} title={`${open ? "Ocultar" : "Mostrar"} magias`}
       onClick={onToggle}>
       <span aria-hidden="true">{open ? "▲" : "▼"}</span>
@@ -361,8 +371,8 @@ export default function EncounterPage({ databaseStatus, statusText }) {
                         item.key === ally.key ? { ...item, level: event.target.value, autoFillLevel: false } : item))}
                     />
                   </label>
-                  <button className="cell-action cancel" type="button" aria-label={`Remover aliado ${ally.name}`}
-                    onClick={() => setAllies((current) => current.filter((item) => item.key !== ally.key))}>Remover</button>
+                  <button className="icon-round" type="button" aria-label={`Remover aliado ${ally.name}`}
+                    onClick={() => setAllies((current) => current.filter((item) => item.key !== ally.key))}><span aria-hidden="true">×</span></button>
                 </div>
                 <div id={panelId} hidden={!openSpells[cardKey]}>
                   <EncounterNpcSpells npcId={ally.id} quantity="1" participant="aliado"
@@ -393,16 +403,16 @@ export default function EncounterPage({ databaseStatus, statusText }) {
                     <SpellArrow name={enemy.name} open={!!openSpells[cardKey]} panelId={panelId} onToggle={() => toggleSpells(cardKey)} />
                   )}
                   <strong>{enemy.name} <small>({enemy.kind})</small></strong>
-                  <label>Quantidade
+                  <label className="encounter-compact">Quantidade
                     <input type="number" min="1" step="1" value={enemy.quantity}
                       onChange={(event) => updateEnemy(enemy.key, "quantity", event.target.value)} />
                   </label>
-                  <label>XP por inimigo
+                  <label className="encounter-compact">XP por inimigo
                     <input type="number" min="0" step="1" value={enemy.xp}
                       onChange={(event) => updateEnemy(enemy.key, "xp", event.target.value)} />
                   </label>
-                  <button className="cell-action cancel" type="button" aria-label={`Remover inimigo ${enemy.name}`}
-                    onClick={() => setEnemies((current) => current.filter((item) => item.key !== enemy.key))}>Remover</button>
+                  <button className="icon-round" type="button" aria-label={`Remover inimigo ${enemy.name}`}
+                    onClick={() => setEnemies((current) => current.filter((item) => item.key !== enemy.key))}><span aria-hidden="true">×</span></button>
                 </div>
                 {enemy.kind === "Monstro" && (
                   <p>Livro: PT {enemy.pagePt ?? "não informado"} · EN {enemy.pageEn ?? "não informado"}</p>
@@ -450,8 +460,9 @@ export default function EncounterPage({ databaseStatus, statusText }) {
             <>
               <div className="encounter-floating-header">
                 <a href="#resultado-encontro">Resultado</a>
-                <button className="cell-action cancel" type="button" onClick={() => setSummaryExpanded(false)}>
-                  Ocultar
+                <button className="icon-round" type="button" aria-label="Ocultar resultado" title="Ocultar resultado"
+                  onClick={() => setSummaryExpanded(false)}>
+                  <EyeIcon open />
                 </button>
               </div>
               {validationError ? (
@@ -462,13 +473,13 @@ export default function EncounterPage({ databaseStatus, statusText }) {
                     <DifficultyFace difficulty={result.difficulty} />
                     {result.difficulty}
                   </p>
-                  <p>XP ajustado: <strong>{formatNumber(result.adjustedXp)}</strong></p>
                 </>
               )}
             </>
           ) : (
-            <button className="cell-action cancel" type="button" onClick={() => setSummaryExpanded(true)}>
-              Mostrar resultado
+            <button className="icon-round" type="button" aria-label="Mostrar resultado" title="Mostrar resultado"
+              onClick={() => setSummaryExpanded(true)}>
+              <EyeIcon open={false} />
             </button>
           )}
         </aside>

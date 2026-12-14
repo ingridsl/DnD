@@ -842,13 +842,44 @@ input[type="checkbox"]:disabled {
 }
 
 .encounter-row strong {
-  flex: 1 1 120px;
+  flex: 1 1 90px;
   align-self: center;
   font-size: 13px;
 }
 
 .encounter-row label {
   flex: 1 1 105px;
+}
+
+.encounter-row label.encounter-compact {
+  flex: 0 1 76px;
+}
+
+.icon-round {
+  flex: 0 0 auto;
+  align-self: center;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 1px solid #51485d;
+  border-radius: 50%;
+  color: #f3efff;
+  background: transparent;
+  font: inherit;
+  font-size: 14px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.icon-round:hover:not(:disabled) {
+  background: #51327e;
+}
+
+.icon-round span {
+  font-size: 10px;
 }
 
 .encounter-enemy {
@@ -862,23 +893,6 @@ input[type="checkbox"]:disabled {
   gap: 8px;
   color: #b6aec4;
   font-size: 11px;
-}
-
-.spell-arrow {
-  flex: 0 0 auto;
-  width: 28px;
-  height: 28px;
-  padding: 0;
-  border: 1px solid var(--line);
-  background: transparent;
-  color: #b6aec4;
-  font-size: 10px;
-  line-height: 1;
-  cursor: pointer;
-}
-
-.spell-arrow:hover {
-  color: inherit;
 }
 
 .encounter-result-full {
