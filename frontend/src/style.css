@@ -969,6 +969,34 @@ input[type="checkbox"]:disabled {
   box-shadow: 0 8px 24px rgb(0 0 0 / 45%);
 }
 
+.encounter-floating-collapsed {
+  width: auto;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+}
+
+.encounter-row .icon-round {
+  width: 22px;
+  height: 22px;
+  font-size: 11px;
+}
+
+.spell-table {
+  width: 100%;
+  border-collapse: collapse;
+  color: #b6aec4;
+  font-size: 12px;
+  line-height: 1.6;
+}
+
+.spell-table td {
+  width: 33.33%;
+  padding: 2px 6px 2px 0;
+  vertical-align: top;
+}
+
 .encounter-floating-header {
   display: flex;
   align-items: center;

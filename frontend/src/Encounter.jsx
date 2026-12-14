@@ -133,7 +133,28 @@ export default function EncounterPage({ databaseStatus, statusText }) {
     setOpenSpells((current) => ({ ...current, [cardKey]: !current[cardKey] }));
   }
   const [summaryExpanded, setSummaryExpanded] = useState(true);
+  const [autoSaveTick, setAutoSaveTick] = useState(0);
+  const saveQueue = useRef(Promise.resolve());
   const nextKey = useRef(0);
+
+  useEffect(() => {
+    if (autoSaveTick === 0 || !encounterId) return;
+    const payload = JSON.stringify({
+      name: encounterName.trim(),
+      data: { playerCount, playerLevel, allies, enemies },
+    });
+    saveQueue.current = saveQueue.current.then(async () => {
+      const response = await fetch(`/api/encounters/${encounterId}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: payload,
+      });
+      if (!response.ok) throw new Error("Não foi possível salvar o uso das magias.");
+      setSavedSnapshot(payload);
+    }).catch((error) => setEncounterError(error.message));
+    // Dispara somente quando um espaço de magia é marcado pelo usuário.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [autoSaveTick]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -165,8 +186,9 @@ export default function EncounterPage({ databaseStatus, statusText }) {
     }]);
   }
 
-  function updateEnemy(key, field, value) {
+  function updateEnemy(key, field, value, persist = false) {
     setEnemies((current) => current.map((enemy) => enemy.key === key ? { ...enemy, [field]: value } : enemy));
+    if (persist) setAutoSaveTick((value) => value + 1);
   }
 
   function addAlly(item) {
@@ -181,8 +203,9 @@ export default function EncounterPage({ databaseStatus, statusText }) {
     }]);
   }
 
-  function updateAlly(key, field, value) {
+  function updateAlly(key, field, value, persist = false) {
     setAllies((current) => current.map((ally) => ally.key === key ? { ...ally, [field]: value } : ally));
+    if (persist) setAutoSaveTick((value) => value + 1);
   }
 
   function setNpcLoading(key, loading) {
@@ -376,7 +399,7 @@ export default function EncounterPage({ databaseStatus, statusText }) {
                 </div>
                 <div id={panelId} hidden={!openSpells[cardKey]}>
                   <EncounterNpcSpells npcId={ally.id} quantity="1" participant="aliado"
-                    usedSlots={ally.usedSlots} onUsedSlotsChange={(slots) => updateAlly(ally.key, "usedSlots", slots)}
+                    usedSlots={ally.usedSlots} onUsedSlotsChange={(slots, persist) => updateAlly(ally.key, "usedSlots", slots, persist)}
                     onLoadingChange={(loading) => setNpcLoading(cardKey, loading)}
                     onClassLevel={(level) => setAllies((current) => current.map((item) =>
                       item.key === ally.key && item.autoFillLevel
@@ -425,7 +448,7 @@ export default function EncounterPage({ databaseStatus, statusText }) {
                 {enemy.kind === "NPC" && (
                   <div id={panelId} hidden={!openSpells[cardKey]}>
                     <EncounterNpcSpells npcId={enemy.id} quantity={enemy.quantity}
-                      usedSlots={enemy.usedSlots} onUsedSlotsChange={(slots) => updateEnemy(enemy.key, "usedSlots", slots)}
+                      usedSlots={enemy.usedSlots} onUsedSlotsChange={(slots, persist) => updateEnemy(enemy.key, "usedSlots", slots, persist)}
                       onLoadingChange={(loading) => setNpcLoading(cardKey, loading)} />
                   </div>
                 )}
@@ -455,7 +478,7 @@ export default function EncounterPage({ databaseStatus, statusText }) {
         </section>
 
       {enemies.length > 0 && (
-        <aside className="encounter-floating encounter-panel" aria-label="Resumo fixo do encontro">
+        <aside className={`encounter-floating${summaryExpanded ? " encounter-panel" : " encounter-floating-collapsed"}`} aria-label="Resumo fixo do encontro">
           {summaryExpanded ? (
             <>
               <div className="encounter-floating-header">

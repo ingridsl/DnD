@@ -95,24 +95,33 @@ export default function EncounterNpcSpells({ npcId, quantity, participant = "ini
   function setSlot(level, index, checked) {
     const updated = individualSlots.map((slots) => [...slots]);
     updated[level][index] = checked;
-    onUsedSlotsChange({ ...usedSlots, [selected]: updated });
+    onUsedSlotsChange({ ...usedSlots, [selected]: updated }, true);
   }
 
   function spellList(items) {
+    const rows = [];
+    for (let index = 0; index < items.length; index += 3) rows.push(items.slice(index, index + 3));
     return (
-      <ul>
-        {items.map((spell) => {
-          const reference = catalog?.find((item) => item.name.toLowerCase() === spell.name.toLowerCase());
-          const url = reference?.url || `https://www.dnd5eapi.co/api/2014/spells/${encodeURIComponent(spell.id)}`;
-          return (
-            <li key={spell.id}>
-              <a href={url} target="_blank" rel="noreferrer">{spell.name}</a>
-              {!reference && " (dados da D&D 5e API)"}
-              {sheet.arcanum.includes(spell.id) && " · arcano místico"}
-            </li>
-          );
-        })}
-      </ul>
+      <table className="spell-table">
+        <tbody>
+          {rows.map((row, rowIndex) => (
+            <tr key={rowIndex}>
+              {row.map((spell) => {
+                const reference = catalog?.find((item) => item.name.toLowerCase() === spell.name.toLowerCase());
+                const url = reference?.url || `https://www.dnd5eapi.co/api/2014/spells/${encodeURIComponent(spell.id)}`;
+                return (
+                  <td key={spell.id}>
+                    <a href={url} target="_blank" rel="noreferrer">{spell.name}</a>
+                    {!reference && " (dados da D&D 5e API)"}
+                    {sheet.arcanum.includes(spell.id) && " · arcano místico"}
+                  </td>
+                );
+              })}
+              {Array.from({ length: 3 - row.length }, (_, emptyIndex) => <td key={`empty-${emptyIndex}`} />)}
+            </tr>
+          ))}
+        </tbody>
+      </table>
     );
   }
 
@@ -131,7 +140,7 @@ export default function EncounterNpcSpells({ npcId, quantity, participant = "ini
       {maximums.some(Boolean) && (
         <div>
           <h3>Espaços de magia{sheet.character_class === "warlock" ? " (Magia de Pacto)" : ""}</h3>
-          <p>Marque os espaços usados. Salve o encontro para conservar as alterações.</p>
+          <p>Espaços marcados como usados.</p>
           {validQuantity && Number(quantity) > 1 && (
             <label>Inimigo individual (1 a {quantity})
               <input type="number" min="1" max={quantity} step="1" value={individual}
