@@ -864,6 +864,29 @@ input[type="checkbox"]:disabled {
   font-size: 11px;
 }
 
+.spell-arrow {
+  flex: 0 0 auto;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 1px solid var(--line);
+  background: transparent;
+  color: #b6aec4;
+  font-size: 10px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.spell-arrow:hover {
+  color: inherit;
+}
+
+.encounter-result-full {
+  width: 100%;
+  margin-top: 16px;
+  box-sizing: border-box;
+}
+
 .encounter-spells ul {
   padding-left: 20px;
   color: #b6aec4;

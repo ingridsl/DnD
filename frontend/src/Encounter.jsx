@@ -40,6 +40,20 @@ async function loadMonsters(signal) {
   return [first, ...remaining].flatMap((page) => page.results);
 }
 
+function SpellArrow({ name, open, panelId, onToggle }) {
+  return (
+    <button className="spell-arrow" type="button" aria-expanded={open} aria-controls={panelId}
+      aria-label={`${open ? "Ocultar" : "Mostrar"} magias de ${name}`} title={`${open ? "Ocultar" : "Mostrar"} magias`}
+      onClick={onToggle}>
+      <span aria-hidden="true">{open ? "▲" : "▼"}</span>
+    </button>
+  );
+}
+
+function spellPanelId(cardKey) {
+  return `spells-${String(cardKey).replace(/[^\w-]/g, "-")}`;
+}
+
 function CatalogPicker({ label, items, status, onAdd }) {
   const [query, setQuery] = useState("");
   const [selected, setSelected] = useState("");
@@ -104,6 +118,10 @@ export default function EncounterPage({ databaseStatus, statusText }) {
   const [busy, setBusy] = useState(false);
   const [generation, setGeneration] = useState(0);
   const [loadingNpcs, setLoadingNpcs] = useState({});
+  const [openSpells, setOpenSpells] = useState({});
+  function toggleSpells(cardKey) {
+    setOpenSpells((current) => ({ ...current, [cardKey]: !current[cardKey] }));
+  }
   const [summaryExpanded, setSummaryExpanded] = useState(true);
   const nextKey = useRef(0);
 
@@ -329,28 +347,35 @@ export default function EncounterPage({ databaseStatus, statusText }) {
           <NpcPicker items={npcs} status={npcStatus} onAddAlly={addAlly} onAddEnemy={(item) => addEnemy(item, "NPC")} />
           {npcStatus === "error" && <p className="error-message" role="alert">Não foi possível carregar os NPCs.</p>}
           {allies.length > 0 && <h3>Aliados</h3>}
-          {allies.map((ally) => (
-            <div className="encounter-enemy" key={`${generation}-${ally.key}`}>
-              <div className="encounter-row">
-                <strong>{ally.name}</strong>
-                <label>Nível equivalente (1 a 20)
-                  <input type="number" min="1" max="20" step="1" value={ally.level}
-                    onChange={(event) => setAllies((current) => current.map((item) =>
-                      item.key === ally.key ? { ...item, level: event.target.value, autoFillLevel: false } : item))}
+          {allies.map((ally) => {
+            const cardKey = `${generation}-${ally.key}`;
+            const panelId = spellPanelId(cardKey);
+            return (
+              <div className="encounter-enemy" key={cardKey}>
+                <div className="encounter-row">
+                  <SpellArrow name={ally.name} open={!!openSpells[cardKey]} panelId={panelId} onToggle={() => toggleSpells(cardKey)} />
+                  <strong>{ally.name}</strong>
+                  <label>Nível equivalente (1 a 20)
+                    <input type="number" min="1" max="20" step="1" value={ally.level}
+                      onChange={(event) => setAllies((current) => current.map((item) =>
+                        item.key === ally.key ? { ...item, level: event.target.value, autoFillLevel: false } : item))}
+                    />
+                  </label>
+                  <button className="cell-action cancel" type="button" aria-label={`Remover aliado ${ally.name}`}
+                    onClick={() => setAllies((current) => current.filter((item) => item.key !== ally.key))}>Remover</button>
+                </div>
+                <div id={panelId} hidden={!openSpells[cardKey]}>
+                  <EncounterNpcSpells npcId={ally.id} quantity="1" participant="aliado"
+                    usedSlots={ally.usedSlots} onUsedSlotsChange={(slots) => updateAlly(ally.key, "usedSlots", slots)}
+                    onLoadingChange={(loading) => setNpcLoading(cardKey, loading)}
+                    onClassLevel={(level) => setAllies((current) => current.map((item) =>
+                      item.key === ally.key && item.autoFillLevel
+                        ? { ...item, level: String(level), autoFillLevel: false } : item))}
                   />
-                </label>
-                <button className="cell-action cancel" type="button" aria-label={`Remover aliado ${ally.name}`}
-                  onClick={() => setAllies((current) => current.filter((item) => item.key !== ally.key))}>Remover</button>
+                </div>
               </div>
-              <EncounterNpcSpells npcId={ally.id} quantity="1" participant="aliado"
-                usedSlots={ally.usedSlots} onUsedSlotsChange={(slots) => updateAlly(ally.key, "usedSlots", slots)}
-                onLoadingChange={(loading) => setNpcLoading(`${generation}-${ally.key}`, loading)}
-                onClassLevel={(level) => setAllies((current) => current.map((item) =>
-                  item.key === ally.key && item.autoFillLevel
-                    ? { ...item, level: String(level), autoFillLevel: false } : item))}
-              />
-            </div>
-          ))}
+            );
+          })}
           {allies.length > 0 && <p>O nível equivalente é uma estimativa definida pelo mestre.</p>}
         </section>
 
@@ -358,40 +383,51 @@ export default function EncounterPage({ databaseStatus, statusText }) {
           <h2>Inimigos</h2>
           <p>O XP pode ser ajustado para esta simulação, sem alterar o cadastro.</p>
           {!enemies.length && <p>Adicione monstros ou NPCs inimigos.</p>}
-          {enemies.map((enemy) => (
-            <div className="encounter-enemy" key={`${generation}-${enemy.key}`}>
-              <div className="encounter-row">
-                <strong>{enemy.name} <small>({enemy.kind})</small></strong>
-                <label>Quantidade
-                  <input type="number" min="1" step="1" value={enemy.quantity}
-                    onChange={(event) => updateEnemy(enemy.key, "quantity", event.target.value)} />
+          {enemies.map((enemy) => {
+            const cardKey = `${generation}-${enemy.key}`;
+            const panelId = spellPanelId(cardKey);
+            return (
+              <div className="encounter-enemy" key={cardKey}>
+                <div className="encounter-row">
+                  {enemy.kind === "NPC" && (
+                    <SpellArrow name={enemy.name} open={!!openSpells[cardKey]} panelId={panelId} onToggle={() => toggleSpells(cardKey)} />
+                  )}
+                  <strong>{enemy.name} <small>({enemy.kind})</small></strong>
+                  <label>Quantidade
+                    <input type="number" min="1" step="1" value={enemy.quantity}
+                      onChange={(event) => updateEnemy(enemy.key, "quantity", event.target.value)} />
+                  </label>
+                  <label>XP por inimigo
+                    <input type="number" min="0" step="1" value={enemy.xp}
+                      onChange={(event) => updateEnemy(enemy.key, "xp", event.target.value)} />
+                  </label>
+                  <button className="cell-action cancel" type="button" aria-label={`Remover inimigo ${enemy.name}`}
+                    onClick={() => setEnemies((current) => current.filter((item) => item.key !== enemy.key))}>Remover</button>
+                </div>
+                {enemy.kind === "Monstro" && (
+                  <p>Livro: PT {enemy.pagePt ?? "não informado"} · EN {enemy.pageEn ?? "não informado"}</p>
+                )}
+                <label className="encounter-checkbox">
+                  <input type="checkbox" checked={enemy.countForMultiplier}
+                    onChange={(event) => updateEnemy(enemy.key, "countForMultiplier", event.target.checked)} />
+                  Contar para o multiplicador de inimigos
                 </label>
-                <label>XP por inimigo
-                  <input type="number" min="0" step="1" value={enemy.xp}
-                    onChange={(event) => updateEnemy(enemy.key, "xp", event.target.value)} />
-                </label>
-                <button className="cell-action cancel" type="button" aria-label={`Remover inimigo ${enemy.name}`}
-                  onClick={() => setEnemies((current) => current.filter((item) => item.key !== enemy.key))}>Remover</button>
+                {enemy.kind === "NPC" && (
+                  <div id={panelId} hidden={!openSpells[cardKey]}>
+                    <EncounterNpcSpells npcId={enemy.id} quantity={enemy.quantity}
+                      usedSlots={enemy.usedSlots} onUsedSlotsChange={(slots) => updateEnemy(enemy.key, "usedSlots", slots)}
+                      onLoadingChange={(loading) => setNpcLoading(cardKey, loading)} />
+                  </div>
+                )}
               </div>
-              {enemy.kind === "Monstro" && (
-                <p>Livro: PT {enemy.pagePt ?? "não informado"} · EN {enemy.pageEn ?? "não informado"}</p>
-              )}
-              <label className="encounter-checkbox">
-                <input type="checkbox" checked={enemy.countForMultiplier}
-                  onChange={(event) => updateEnemy(enemy.key, "countForMultiplier", event.target.checked)} />
-                Contar para o multiplicador de inimigos
-              </label>
-              {enemy.kind === "NPC" && (
-                <EncounterNpcSpells npcId={enemy.id} quantity={enemy.quantity}
-                  usedSlots={enemy.usedSlots} onUsedSlotsChange={(slots) => updateEnemy(enemy.key, "usedSlots", slots)}
-                  onLoadingChange={(loading) => setNpcLoading(`${generation}-${enemy.key}`, loading)} />
-              )}
-            </div>
-          ))}
+            );
+          })}
           {enemies.length > 0 && <p>O mestre pode desmarcar inimigos muito mais fracos que não contribuam significativamente para a dificuldade. Seu XP permanece no total.</p>}
         </section>
 
-        <section className="encounter-panel encounter-result" id="resultado-encontro" aria-live="polite">
+      </div>
+
+      <section className="encounter-panel encounter-result encounter-result-full" id="resultado-encontro" aria-live="polite">
           <h2>Resultado</h2>
           {validationError && <p className="error-message">{validationError}</p>}
           {!validationError && !enemies.length && <p>Adicione ao menos um inimigo para avaliar o encontro.</p>}
@@ -407,7 +443,6 @@ export default function EncounterPage({ databaseStatus, statusText }) {
             </>
           )}
         </section>
-      </div>
 
       {enemies.length > 0 && (
         <aside className="encounter-floating encounter-panel" aria-label="Resumo fixo do encontro">
