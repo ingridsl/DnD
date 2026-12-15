@@ -477,6 +477,11 @@ input[type="checkbox"]:disabled {
   font-size: 11px;
 }
 
+.monster-catalog .catalog-summary {
+  flex-wrap: wrap;
+  gap: 8px 16px;
+}
+
 .monster-table-wrap {
   overflow-x: auto;
   border: 1px solid var(--line);

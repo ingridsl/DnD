@@ -212,6 +212,8 @@ export default function MonstersPage({ databaseStatus, statusText }) {
   const [typeError, setTypeError] = useState("");
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+  const [incompleteTotal, setIncompleteTotal] = useState(null);
+  const [incompleteError, setIncompleteError] = useState("");
   const [newMonster, setNewMonster] = useState({ name_en: "", name_pt: "", homebrew: false });
   const [creating, setCreating] = useState(false);
   const [createError, setCreateError] = useState("");
@@ -262,6 +264,29 @@ export default function MonstersPage({ databaseStatus, statusText }) {
       active = false;
     };
   }, [filters, page, sort, revision]);
+
+  useEffect(() => {
+    let active = true;
+    setIncompleteTotal(null);
+    setIncompleteError("");
+
+    fetch("/api/monsters?incomplete_only=true&page=1&page_size=1")
+      .then(async (response) => {
+        if (!response.ok) throw new Error("Não foi possível contar os monstros incompletos.");
+        const data = await response.json();
+        if (!Number.isSafeInteger(data.total) || data.total < 0) {
+          throw new Error("A contagem de monstros incompletos é inválida.");
+        }
+        if (active) setIncompleteTotal(data.total);
+      })
+      .catch((requestError) => {
+        if (active) setIncompleteError(requestError.message);
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [revision]);
 
   function updateForm(event) {
     setForm({ ...form, [event.target.name]: event.target.value });
@@ -467,6 +492,13 @@ export default function MonstersPage({ databaseStatus, statusText }) {
 
         <div className="catalog-summary" aria-live="polite">
           <span>{loading ? "Buscando..." : `${catalog.total} criaturas encontradas`}</span>
+          {incompleteError ? (
+            <span className="error-message" role="alert">{incompleteError}</span>
+          ) : (
+            <span>
+              {incompleteTotal === null ? "Contando incompletos..." : `Incompletos no bestiário: ${incompleteTotal}`}
+            </span>
+          )}
           <span>SRD 5.1 + índice bilíngue</span>
         </div>
 

@@ -68,6 +68,8 @@ Na página `/monstros`, cadastre criaturas pelo nome em inglês e, opcionalmente
 
 Monstros homebrew podem ser excluídos pela lixeira no bestiário, após confirmação. A exclusão é permanente; encontros e fichas existentes podem manter referências ao monstro removido.
 
+O resumo informa o total de monstros incompletos em todo o bestiário, independentemente dos filtros aplicados.
+
 Em `/fichas/criar`, use **Carregar ficha cadastrada** para editar um NPC existente. Selecione **Nova ficha** para começar outra ficha.
 
 Na base da ficha, escolha preenchimento manual, um monstro do bestiário ou uma das 12 classes básicas. Para uma classe, informe a raça e selecione o nível e, quando aplicável, os truques, magias conhecidas ou preparadas e espaços restantes; magos também têm grimório e bruxos têm Magia de Pacto e Arcanos Místicos. A raça é um campo livre e não altera automaticamente os atributos. O limite de magias preparadas usa o valor de atributo informado. Bardo pode escolher magias de outras classes pelos Segredos Mágicos. É possível salvar escolhas parciais. Mudar classe ou nível limpa as escolhas de magia após confirmação. Os dados de classe e magia usam o SRD 2014 da [D&D 5e API](https://www.dnd5eapi.co/) e precisam de internet; subclasses e suas magias adicionais ainda não são suportadas.
