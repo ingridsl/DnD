@@ -317,7 +317,10 @@ export default function EncounterPage({ databaseStatus, statusText }) {
         headers: { "Content-Type": "application/json" },
         body: payload,
       });
-      if (!response.ok) throw new Error("Não foi possível salvar o encontro. Confira a API e o banco.");
+      if (!response.ok) {
+        const body = await response.json();
+        throw new Error(typeof body.detail === "string" ? body.detail : "Não foi possível salvar o encontro. Confira os dados.");
+      }
       const saved = await response.json();
       setEncounterId(String(saved.id));
       setEncounterName(saved.name);

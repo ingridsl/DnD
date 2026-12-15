@@ -35,7 +35,7 @@ DND5E_API_BASE = "https://www.dnd5eapi.co"
 app.add_middleware(
     CORSMiddleware,
     allow_origins=["http://localhost:5173"],
-    allow_methods=["GET", "PATCH", "POST"],
+    allow_methods=["GET", "PATCH", "POST", "DELETE"],
     allow_headers=["*"],
 )
 
@@ -407,6 +407,34 @@ def create_monster(monster: MonsterCreate) -> dict[str, object]:
             detail="Não foi possível cadastrar o monstro.",
         ) from error
     return {"id": monster_id}
+
+
+@app.delete("/api/monsters/{monster_id}")
+def delete_monster(monster_id: int) -> dict[str, object]:
+    try:
+        with pyodbc.connect(get_connection_string(), timeout=5) as connection:
+            cursor = connection.cursor()
+            cursor.execute("SELECT COL_LENGTH(N'dbo.MonsterCatalog', N'IsHomebrew')")
+            has_homebrew = cursor.fetchone()[0] is not None
+            if has_homebrew:
+                cursor.execute(
+                    "DELETE FROM dbo.MonsterCatalog WHERE MonsterId = ? AND IsHomebrew = 1",
+                    (monster_id,),
+                )
+                if cursor.rowcount == 1:
+                    connection.commit()
+                    return {"id": monster_id, "deleted": True}
+                if cursor.rowcount != 0:
+                    raise RuntimeError("Não foi possível confirmar a exclusão do monstro.")
+            cursor.execute(
+                "SELECT 1 FROM dbo.MonsterCatalog WHERE MonsterId = ?", (monster_id,),
+            )
+            if cursor.fetchone() is not None:
+                raise HTTPException(status_code=403, detail="Apenas monstros homebrew podem ser excluídos.")
+            raise HTTPException(status_code=404, detail="Monstro não encontrado.")
+    except (pyodbc.Error, RuntimeError) as error:
+        logger.exception("Falha ao excluir o monstro %s", monster_id)
+        raise HTTPException(status_code=503, detail="Não foi possível excluir o monstro.") from error
 
 
 class MonsterTypeCreate(BaseModel):
@@ -1149,6 +1177,16 @@ def get_encounter(encounter_id: int) -> dict[str, object]:
         raise HTTPException(status_code=503, detail="Não foi possível carregar o encontro.") from error
 
 
+def _encounter_save_error(error: Exception, action: str) -> HTTPException:
+    detail = f"Não foi possível {action} o encontro."
+    if isinstance(error, pyodbc.Error) and "(229)" in str(error):
+        detail = (
+            "O usuário do banco não tem as permissões necessárias para salvar "
+            "encontros ou associá-los a aventuras. Consulte a configuração do banco."
+        )
+    return HTTPException(status_code=503, detail=detail)
+
+
 @app.post("/api/encounters", status_code=201)
 def create_encounter(encounter: EncounterSave) -> dict[str, int | str | None]:
     try:
@@ -1165,7 +1203,7 @@ def create_encounter(encounter: EncounterSave) -> dict[str, int | str | None]:
             connection.commit()
     except (pyodbc.Error, RuntimeError) as error:
         logger.exception("Falha ao salvar o encontro")
-        raise HTTPException(status_code=503, detail="Não foi possível salvar o encontro.") from error
+        raise _encounter_save_error(error, "salvar") from error
     return {"id": encounter_id, "name": encounter.name, "adventure_id": encounter.adventure_id}
 
 
@@ -1186,5 +1224,5 @@ def update_encounter(encounter_id: int, encounter: EncounterSave) -> dict[str, i
             connection.commit()
     except (pyodbc.Error, RuntimeError) as error:
         logger.exception("Falha ao atualizar o encontro %s", encounter_id)
-        raise HTTPException(status_code=503, detail="Não foi possível atualizar o encontro.") from error
+        raise _encounter_save_error(error, "atualizar") from error
     return {"id": encounter_id, "name": encounter.name, "adventure_id": encounter.adventure_id}

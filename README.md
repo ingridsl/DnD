@@ -66,6 +66,8 @@ O importador faz correspondências pelos nomes e guarda as páginas inglesa e po
 
 Na página `/monstros`, cadastre criaturas pelo nome em inglês e, opcionalmente, em português. Marque **Homebrew** apenas para criações próprias; a coluna e o filtro identificam essas criaturas, enquanto os registros existentes não são homebrew. No primeiro cadastro, a API acrescenta a coluna ao banco existente (o usuário do banco precisa ter permissão para alterar a tabela). Clique nos cabeçalhos da tabela para ordenar os resultados. Nomes, tipo, ND, XP e páginas dos livros são editados individualmente pelo ícone de lápis que aparece ao passar o mouse sobre um valor; campos vazios mostram a ação para preenchê-los. Os importadores podem sobrescrever nomes e outros dados dos registros importados ao serem executados novamente. O ícone amarelo à esquerda do nome sinaliza informações ausentes. Passe o mouse sobre `ND` para ver uma explicação resumida. A página `/tipos` permite cadastrar os tipos disponíveis no seletor do bestiário; os tipos existentes no catálogo são adicionados automaticamente à lista. A página `/atributos` apresenta os atributos, as perícias em português e inglês e uma tabela de dificuldade (CD/DC). Em `Aventura`, `/fichas/criar` cadastra NPCs e `/fichas/partida` simula encontros.
 
+Monstros homebrew podem ser excluídos pela lixeira no bestiário, após confirmação. A exclusão é permanente; encontros e fichas existentes podem manter referências ao monstro removido.
+
 Em `/fichas/criar`, use **Carregar ficha cadastrada** para editar um NPC existente. Selecione **Nova ficha** para começar outra ficha.
 
 Na base da ficha, escolha preenchimento manual, um monstro do bestiário ou uma das 12 classes básicas. Para uma classe, informe a raça e selecione o nível e, quando aplicável, os truques, magias conhecidas ou preparadas e espaços restantes; magos também têm grimório e bruxos têm Magia de Pacto e Arcanos Místicos. A raça é um campo livre e não altera automaticamente os atributos. O limite de magias preparadas usa o valor de atributo informado. Bardo pode escolher magias de outras classes pelos Segredos Mágicos. É possível salvar escolhas parciais. Mudar classe ou nível limpa as escolhas de magia após confirmação. Os dados de classe e magia usam o SRD 2014 da [D&D 5e API](https://www.dnd5eapi.co/) e precisam de internet; subclasses e suas magias adicionais ainda não são suportadas.
@@ -77,6 +79,27 @@ Em `/fichas/partida`, informe a quantidade de jogadores e o nível compartilhado
 Monstros exibem as páginas cadastradas em português e inglês. NPCs aliados ou inimigos com ficha de classe mostram truques e magias por círculo, com links para as referências e espaços de magia para marcar. Os espaços começam com os valores restantes da ficha e são independentes para cada NPC. Nomeie e salve o encontro para conservar seus participantes e espaços marcados; selecione-o em **Carregar encontro** para continuar a edição e salvar novamente. As alterações não modificam as fichas originais.
 
 Em `/aventuras`, cadastre ou edite aventuras com nome obrigatório e nível inicial recomendado e descrição opcionais. Selecione uma aventura para ver seus encontros, abri-los ou criar um novo encontro já vinculado a ela. Na tela de encontros, escolha uma aventura em **Aventura do encontro** e salve; encontros existentes também podem ser associados, movidos ou deixados sem aventura. A lista de encontros salvos apresenta os encontros agrupados. O primeiro cadastro cria tabelas no banco e requer permissão para isso.
+
+Se o SQL Server negar permissões ao salvar um encontro, um administrador pode criar as tabelas e conceder acesso somente a elas. Execute no banco `DnD`, substituindo `[usuario_da_aplicacao]` pelo usuário de banco configurado no backend:
+
+```sql
+IF OBJECT_ID(N'dbo.Encounters', N'U') IS NULL
+    CREATE TABLE dbo.Encounters (
+        EncounterId INT IDENTITY(1,1) PRIMARY KEY,
+        Name NVARCHAR(100) NOT NULL,
+        EncounterData NVARCHAR(MAX) NOT NULL
+    );
+IF OBJECT_ID(N'dbo.EncounterAdventures', N'U') IS NULL
+    CREATE TABLE dbo.EncounterAdventures (
+        EncounterId INT NOT NULL PRIMARY KEY REFERENCES dbo.Encounters(EncounterId),
+        AdventureId INT NOT NULL REFERENCES dbo.Adventures(AdventureId)
+    );
+GRANT SELECT, INSERT, UPDATE, DELETE ON OBJECT::dbo.Encounters TO [usuario_da_aplicacao];
+GRANT SELECT, INSERT, UPDATE, DELETE ON OBJECT::dbo.EncounterAdventures TO [usuario_da_aplicacao];
+GRANT SELECT ON OBJECT::dbo.Adventures TO [usuario_da_aplicacao];
+```
+
+Crie uma aventura antes de executar o script, para que `dbo.Adventures` exista. O administrador precisa de permissão `REFERENCES` nas tabelas referenciadas para criar a tabela de associação. Se houver permissões `DENY` conflitantes, elas também precisam ser revistas.
 
 As magias e a progressão de cada NPC são consultadas novamente ao carregar o encontro, usando sua ficha atual.
 

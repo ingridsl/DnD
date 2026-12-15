@@ -105,7 +105,7 @@ function EditableCell({ monster, field, label, value, options = [], onSave }) {
   );
 }
 
-function MonsterRow({ monster, types, onSave }) {
+function MonsterRow({ monster, types, onSave, onDelete, deleting }) {
   const missingFields = getMissingFields(monster);
   const cells = [
     ["type", `Tipo de ${monster.name_en}`, monster.type, types],
@@ -144,6 +144,22 @@ function MonsterRow({ monster, types, onSave }) {
           />
         </td>
       ))}
+      <td>
+        {monster.homebrew && (
+          <button
+            aria-label={`Excluir ${monster.name_en}`}
+            className="icon-round monster-delete"
+            disabled={deleting}
+            onClick={() => onDelete(monster)}
+            title={`Excluir ${monster.name_en}`}
+            type="button"
+          >
+            <svg aria-hidden="true" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+              <path d="M4 7h16M10 4h4M6 7l1 13h10l1-13M10 10v7M14 10v7" />
+            </svg>
+          </button>
+        )}
+      </td>
     </tr>
   );
 }
@@ -201,6 +217,8 @@ export default function MonstersPage({ databaseStatus, statusText }) {
   const [createError, setCreateError] = useState("");
   const [createSuccess, setCreateSuccess] = useState("");
   const [revision, setRevision] = useState(0);
+  const [deleting, setDeleting] = useState(false);
+  const [deleteError, setDeleteError] = useState("");
 
   useEffect(() => {
     fetch("/api/monster-types")
@@ -323,6 +341,30 @@ export default function MonstersPage({ databaseStatus, statusText }) {
     setRevision((current) => current + 1);
   }
 
+  async function deleteMonster(monster) {
+    if (!window.confirm(
+      `Excluir "${monster.name_pt || monster.name_en}" do bestiário? Esta ação não pode ser desfeita. ` +
+      "Encontros e fichas existentes podem manter referências ao monstro excluído.",
+    )) return;
+    setDeleting(true);
+    setDeleteError("");
+    try {
+      const response = await fetch(`/api/monsters/${monster.id}`, { method: "DELETE" });
+      const body = await response.json();
+      if (!response.ok) throw new Error(typeof body.detail === "string" ? body.detail : "Não foi possível excluir o monstro.");
+      setCatalog((current) => ({
+        ...current,
+        results: current.results.filter((item) => item.id !== monster.id),
+        total: Math.max(0, current.total - 1),
+      }));
+      setRevision((current) => current + 1);
+    } catch (requestError) {
+      setDeleteError(requestError.message);
+    } finally {
+      setDeleting(false);
+    }
+  }
+
   const pageCount = Math.max(1, Math.ceil(catalog.total / pageSize));
 
   return (
@@ -430,6 +472,7 @@ export default function MonstersPage({ databaseStatus, statusText }) {
 
         {error && <p className="catalog-message error-message">{error}</p>}
         {typeError && <p className="catalog-message error-message">{typeError}</p>}
+        {deleteError && <p className="catalog-message error-message" role="alert">{deleteError}</p>}
         {!error && !loading && catalog.total === 0 && (
           <p className="catalog-message">
             Nenhum monstro encontrado. O catálogo começa com dados abertos do SRD 5.1;
@@ -459,11 +502,12 @@ export default function MonstersPage({ databaseStatus, statusText }) {
                   <SortHeader field="xp" label="XP" onSort={sortBy} sort={sort} />
                   <SortHeader field="page_en" label="Livro (EN)" onSort={sortBy} sort={sort} />
                   <SortHeader field="page_pt" label="Livro (PT)" onSort={sortBy} sort={sort} />
+                  <th scope="col">Ações</th>
                 </tr>
               </thead>
               <tbody>
                 {catalog.results.map((monster) => (
-                  <MonsterRow key={monster.id} monster={monster} onSave={saveMonster} types={types} />
+                  <MonsterRow key={monster.id} monster={monster} onSave={saveMonster} onDelete={deleteMonster} deleting={deleting} types={types} />
                 ))}
               </tbody>
             </table>

@@ -941,6 +941,15 @@ input[type="checkbox"]:disabled {
   background: #51327e;
 }
 
+.monster-delete {
+  color: #f5a1a1;
+}
+
+.monster-delete:disabled {
+  opacity: 0.5;
+  cursor: wait;
+}
+
 .icon-round span {
   font-size: 10px;
 }

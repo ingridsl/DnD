@@ -257,6 +257,47 @@ class MonsterCreationAndHomebrewTests(unittest.TestCase):
         self.assertIn("CAST(0 AS BIT) AS IsHomebrew", cursor.execute.call_args_list[2].args[0])
 
 
+class MonsterDeletionTests(unittest.TestCase):
+    @patch.object(main, "get_connection_string", return_value="connection")
+    @patch.object(main.pyodbc, "connect")
+    def test_deletes_homebrew_with_atomic_condition(self, connect, _connection_string):
+        connection = connect.return_value.__enter__.return_value
+        cursor = connection.cursor.return_value
+        cursor.fetchone.return_value = (1,)
+        cursor.rowcount = 1
+        self.assertEqual(main.delete_monster(7), {"id": 7, "deleted": True})
+        self.assertEqual(cursor.execute.call_args.args, (
+            "DELETE FROM dbo.MonsterCatalog WHERE MonsterId = ? AND IsHomebrew = 1", (7,),
+        ))
+        connection.commit.assert_called_once()
+
+    @patch.object(main, "get_connection_string", return_value="connection")
+    @patch.object(main.pyodbc, "connect")
+    def test_rejects_non_homebrew_and_missing_monsters(self, connect, _connection_string):
+        connection = connect.return_value.__enter__.return_value
+        cursor = connection.cursor.return_value
+        cursor.rowcount = 0
+        for result, status in (((1,), 403), (None, 404)):
+            with self.subTest(status=status):
+                cursor.fetchone.side_effect = [(1,), result]
+                with self.assertRaises(HTTPException) as raised:
+                    main.delete_monster(7)
+                self.assertEqual(raised.exception.status_code, status)
+        connection.commit.assert_not_called()
+
+    @patch.object(main, "get_connection_string", return_value="connection")
+    @patch.object(main.pyodbc, "connect")
+    def test_old_catalog_without_homebrew_column_cannot_delete_existing_monster(self, connect, _connection_string):
+        connection = connect.return_value.__enter__.return_value
+        cursor = connection.cursor.return_value
+        cursor.fetchone.side_effect = [(None,), (1,)]
+        with self.assertRaises(HTTPException) as raised:
+            main.delete_monster(7)
+        self.assertEqual(raised.exception.status_code, 403)
+        self.assertFalse(any("DELETE" in call.args[0] for call in cursor.execute.call_args_list))
+        connection.commit.assert_not_called()
+
+
 class NpcListingTests(unittest.TestCase):
     @patch.object(main, "get_connection_string", return_value="connection")
     @patch.object(main.pyodbc, "connect")
@@ -575,6 +616,39 @@ class EncounterTests(unittest.TestCase):
                 }],
             },
         })
+
+    def test_accepts_encounter_with_multiple_monsters_and_optional_pages(self):
+        encounter = main.EncounterSave.model_validate({
+            "name": "Durnn",
+            "data": {
+                "playerCount": "5", "playerLevel": "3", "allies": [],
+                "enemies": [
+                    {"key": 0, "name": "Hobgoblin", "kind": "Monstro", "id": 166,
+                     "pageEn": None, "pagePt": None, "xp": "100", "quantity": "3",
+                     "countForMultiplier": True, "usedSlots": {}},
+                    {"key": 1, "name": "Goblin", "kind": "Monstro", "id": 147,
+                     "pageEn": 166, "pagePt": 173, "xp": "50", "quantity": "2",
+                     "countForMultiplier": True, "usedSlots": {}},
+                ],
+            },
+            "adventure_id": 1,
+        })
+        self.assertEqual(len(encounter.data.enemies), 2)
+        self.assertIsNone(encounter.data.enemies[0].page_en)
+        self.assertEqual(encounter.adventure_id, 1)
+
+    @patch.object(main, "get_connection_string", return_value="connection")
+    @patch.object(main.pyodbc, "connect")
+    def test_save_reports_database_permission_denial(self, connect, _connection_string):
+        connection = connect.return_value.__enter__.return_value
+        connection.cursor.return_value.execute.side_effect = pyodbc.ProgrammingError(
+            "42000", "permission denied (229)",
+        )
+        with self.assertRaises(HTTPException) as raised:
+            main.create_encounter(self.encounter())
+        self.assertEqual(raised.exception.status_code, 503)
+        self.assertIn("permissões", raised.exception.detail)
+        connection.commit.assert_not_called()
 
     @patch.object(main, "get_connection_string", return_value="connection")
     @patch.object(main.pyodbc, "connect")
