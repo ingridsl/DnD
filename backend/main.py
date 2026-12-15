@@ -8,6 +8,7 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Literal
 from urllib.parse import quote
+from uuid import uuid4
 
 import pyodbc
 from dotenv import load_dotenv
@@ -221,6 +222,7 @@ def list_monsters(
     sort_direction: Literal["asc", "desc"] = Query(default="asc"),
     incomplete_only: bool = False,
     include_combat: bool = False,
+    homebrew_only: bool = False,
 ) -> dict[str, object]:
     filters = []
     parameters: list[object] = []
@@ -253,7 +255,6 @@ def list_monsters(
             "OR PageEnglish IS NULL OR PagePortuguese IS NULL)"
         )
 
-    where_clause = f" WHERE {' AND '.join(filters)}" if filters else ""
     sort_columns = {
         "name_en": "NameEnglish",
         "name_pt": "NamePortuguese",
@@ -268,6 +269,11 @@ def list_monsters(
     try:
         with pyodbc.connect(get_connection_string(), timeout=5) as connection:
             cursor = connection.cursor()
+            cursor.execute("SELECT COL_LENGTH(N'dbo.MonsterCatalog', N'IsHomebrew')")
+            has_homebrew = cursor.fetchone()[0] is not None
+            if homebrew_only:
+                filters.append("IsHomebrew = 1" if has_homebrew else "1 = 0")
+            where_clause = f" WHERE {' AND '.join(filters)}" if filters else ""
             cursor.execute(
                 f"SELECT COUNT(*) FROM dbo.MonsterCatalog{where_clause}",
                 parameters,
@@ -289,7 +295,8 @@ def list_monsters(
             offset = (page - 1) * page_size
             cursor.execute(
                 "SELECT MonsterId, NameEnglish, NamePortuguese, CreatureType, "
-                f"ChallengeRating, Experience, PageEnglish, PagePortuguese, SourceKey{combat_columns} "
+                f"ChallengeRating, Experience, PageEnglish, PagePortuguese, SourceKey, "
+                f"{'IsHomebrew' if has_homebrew else 'CAST(0 AS BIT) AS IsHomebrew'}{combat_columns} "
                 f"FROM dbo.MonsterCatalog{where_clause} "
                 f"ORDER BY CASE WHEN {sort_column} IS NULL THEN 1 ELSE 0 END ASC, "
                 f"{sort_column} {sort_direction.upper()}{sort_tie_breaker}, MonsterId ASC "
@@ -307,6 +314,7 @@ def list_monsters(
                     "page_en": row.PageEnglish,
                     "page_pt": row.PagePortuguese,
                     "source": row.SourceKey,
+                    "homebrew": bool(row.IsHomebrew),
                     **(
                         {"armor_class": row.ArmorClass, "hit_points": row.HitPoints}
                         if include_combat else {}
@@ -330,11 +338,75 @@ def list_monsters(
 
 
 class MonsterUpdate(BaseModel):
+    name_en: str | None = Field(default=None, max_length=200)
+    name_pt: str | None = Field(default=None, max_length=200)
     creature_type: str | None = Field(default=None, alias="type", max_length=100)
     cr: float | None = Field(default=None, ge=0, le=30)
     xp: int | None = Field(default=None, ge=0)
     page_en: int | None = Field(default=None, ge=1, le=9999)
     page_pt: int | None = Field(default=None, ge=1, le=9999)
+
+    @field_validator("name_en")
+    @classmethod
+    def validate_english_name(cls, value: str | None) -> str:
+        if value is None or not value.strip():
+            raise ValueError("O nome em inglês não pode ficar vazio.")
+        return value.strip()
+
+    @field_validator("name_pt")
+    @classmethod
+    def normalize_portuguese_name(cls, value: str | None) -> str | None:
+        return value.strip() or None if value is not None else None
+
+
+class MonsterCreate(BaseModel):
+    name_en: str = Field(min_length=1, max_length=200)
+    name_pt: str | None = Field(default=None, max_length=200)
+    homebrew: bool = False
+
+    @field_validator("name_en")
+    @classmethod
+    def validate_english_name(cls, value: str) -> str:
+        if not value.strip():
+            raise ValueError("O nome em inglês não pode ficar vazio.")
+        return value.strip()
+
+    @field_validator("name_pt")
+    @classmethod
+    def normalize_portuguese_name(cls, value: str | None) -> str | None:
+        return value.strip() or None if value is not None else None
+
+
+@app.post("/api/monsters", status_code=201)
+def create_monster(monster: MonsterCreate) -> dict[str, object]:
+    try:
+        with pyodbc.connect(get_connection_string(), timeout=5) as connection:
+            cursor = connection.cursor()
+            cursor.execute(
+                """
+                IF COL_LENGTH(N'dbo.MonsterCatalog', N'IsHomebrew') IS NULL
+                    ALTER TABLE dbo.MonsterCatalog ADD IsHomebrew BIT NOT NULL
+                        CONSTRAINT DF_MonsterCatalog_IsHomebrew DEFAULT 0;
+                """
+            )
+            cursor.execute(
+                """
+                INSERT INTO dbo.MonsterCatalog
+                    (SourceKey, SourceSlug, SourceUrl, NameEnglish, NamePortuguese, IsHomebrew)
+                OUTPUT INSERTED.MonsterId
+                VALUES (?, ?, ?, ?, ?, ?)
+                """,
+                ("Manual", uuid4().hex, "", monster.name_en, monster.name_pt, monster.homebrew),
+            )
+            monster_id = cursor.fetchone()[0]
+            connection.commit()
+    except pyodbc.Error as error:
+        logger.exception("Falha ao cadastrar o monstro")
+        raise HTTPException(
+            status_code=503,
+            detail="Não foi possível cadastrar o monstro.",
+        ) from error
+    return {"id": monster_id}
 
 
 class MonsterTypeCreate(BaseModel):
@@ -413,6 +485,8 @@ def update_monster(monster_id: int, update: MonsterUpdate) -> dict[str, object]:
         raise HTTPException(status_code=400, detail="Nenhum campo foi enviado para atualização.")
 
     column_names = {
+        "name_en": "NameEnglish",
+        "name_pt": "NamePortuguese",
         "type": "CreatureType",
         "cr": "ChallengeRating",
         "xp": "Experience",
@@ -851,6 +925,7 @@ class EncounterData(BaseModel):
 class EncounterSave(BaseModel):
     name: str = Field(min_length=1, max_length=100)
     data: EncounterData
+    adventure_id: int | None = Field(default=None, gt=0)
 
     @field_validator("name")
     @classmethod
@@ -859,6 +934,144 @@ class EncounterSave(BaseModel):
         if not name:
             raise ValueError("Informe o nome do encontro.")
         return name
+
+
+class AdventureSave(BaseModel):
+    name: str = Field(min_length=1, max_length=100)
+    recommended_level: int | None = Field(default=None, ge=1, le=20)
+    description: str = Field(default="", max_length=10000)
+
+    @field_validator("name")
+    @classmethod
+    def nonempty_name(cls, name: str) -> str:
+        name = name.strip()
+        if not name:
+            raise ValueError("Informe o nome da aventura.")
+        return name
+
+
+def initialize_adventures(cursor) -> None:
+    cursor.execute(
+        """
+        IF OBJECT_ID(N'dbo.Adventures', N'U') IS NULL
+        BEGIN
+            DECLARE @lock_result INT;
+            EXEC @lock_result = sys.sp_getapplock
+                @Resource = N'dbo.Adventures initialization',
+                @LockMode = N'Exclusive', @LockOwner = N'Transaction', @LockTimeout = 5000;
+            IF @lock_result < 0
+                THROW 50002, 'Could not initialize Adventures.', 1;
+            IF OBJECT_ID(N'dbo.Adventures', N'U') IS NULL
+                CREATE TABLE dbo.Adventures (
+                    AdventureId INT IDENTITY(1,1) PRIMARY KEY,
+                    Name NVARCHAR(100) NOT NULL,
+                    RecommendedLevel INT NULL,
+                    Description NVARCHAR(MAX) NOT NULL
+                );
+        END;
+        """
+    )
+
+
+def initialize_encounter_adventures(cursor) -> None:
+    initialize_adventures(cursor)
+    cursor.execute(
+        """
+        IF OBJECT_ID(N'dbo.EncounterAdventures', N'U') IS NULL
+        BEGIN
+            DECLARE @lock_result INT;
+            EXEC @lock_result = sys.sp_getapplock
+                @Resource = N'dbo.EncounterAdventures initialization',
+                @LockMode = N'Exclusive', @LockOwner = N'Transaction', @LockTimeout = 5000;
+            IF @lock_result < 0
+                THROW 50003, 'Could not initialize EncounterAdventures.', 1;
+            IF OBJECT_ID(N'dbo.EncounterAdventures', N'U') IS NULL
+                CREATE TABLE dbo.EncounterAdventures (
+                    EncounterId INT NOT NULL PRIMARY KEY REFERENCES dbo.Encounters(EncounterId),
+                    AdventureId INT NOT NULL REFERENCES dbo.Adventures(AdventureId)
+                );
+        END;
+        """
+    )
+
+
+def set_encounter_adventure(cursor, encounter_id: int, adventure_id: int | None) -> None:
+    if adventure_id is not None:
+        initialize_encounter_adventures(cursor)
+        cursor.execute("SELECT 1 FROM dbo.Adventures WHERE AdventureId = ?", (adventure_id,))
+        if cursor.fetchone() is None:
+            raise HTTPException(status_code=404, detail="Aventura não encontrada.")
+    else:
+        cursor.execute("SELECT OBJECT_ID(N'dbo.EncounterAdventures', N'U')")
+        if cursor.fetchone()[0] is None:
+            return
+    cursor.execute("DELETE FROM dbo.EncounterAdventures WHERE EncounterId = ?", (encounter_id,))
+    if adventure_id is not None:
+        cursor.execute(
+            "INSERT INTO dbo.EncounterAdventures (EncounterId, AdventureId) VALUES (?, ?)",
+            (encounter_id, adventure_id),
+        )
+
+
+@app.get("/api/adventures")
+def list_adventures() -> dict[str, list[dict[str, object]]]:
+    try:
+        with pyodbc.connect(get_connection_string(), timeout=5) as connection:
+            cursor = connection.cursor()
+            cursor.execute("SELECT OBJECT_ID(N'dbo.Adventures', N'U')")
+            if cursor.fetchone()[0] is None:
+                return {"results": []}
+            cursor.execute(
+                "SELECT AdventureId, Name, RecommendedLevel, Description "
+                "FROM dbo.Adventures ORDER BY Name, AdventureId"
+            )
+            return {"results": [
+                {"id": row.AdventureId, "name": row.Name,
+                 "recommended_level": row.RecommendedLevel, "description": row.Description}
+                for row in cursor.fetchall()
+            ]}
+    except (pyodbc.Error, RuntimeError) as error:
+        logger.exception("Falha ao consultar as aventuras")
+        raise HTTPException(status_code=503, detail="Não foi possível consultar as aventuras.") from error
+
+
+@app.post("/api/adventures", status_code=201)
+def create_adventure(adventure: AdventureSave) -> dict[str, object]:
+    try:
+        with pyodbc.connect(get_connection_string(), timeout=5) as connection:
+            cursor = connection.cursor()
+            initialize_adventures(cursor)
+            cursor.execute(
+                "INSERT INTO dbo.Adventures (Name, RecommendedLevel, Description) "
+                "OUTPUT INSERTED.AdventureId VALUES (?, ?, ?)",
+                (adventure.name, adventure.recommended_level, adventure.description),
+            )
+            adventure_id = cursor.fetchone()[0]
+            connection.commit()
+    except (pyodbc.Error, RuntimeError) as error:
+        logger.exception("Falha ao cadastrar a aventura")
+        raise HTTPException(status_code=503, detail="Não foi possível cadastrar a aventura.") from error
+    return {"id": adventure_id, **adventure.model_dump()}
+
+
+@app.patch("/api/adventures/{adventure_id}")
+def update_adventure(adventure_id: int, adventure: AdventureSave) -> dict[str, object]:
+    try:
+        with pyodbc.connect(get_connection_string(), timeout=5) as connection:
+            cursor = connection.cursor()
+            initialize_adventures(cursor)
+            cursor.execute(
+                "UPDATE dbo.Adventures SET Name = ?, RecommendedLevel = ?, Description = ? "
+                "WHERE AdventureId = ?",
+                (adventure.name, adventure.recommended_level, adventure.description, adventure_id),
+            )
+            if cursor.rowcount == 0:
+                raise HTTPException(status_code=404, detail="Aventura não encontrada.")
+            connection.commit()
+    except (pyodbc.Error, RuntimeError) as error:
+        logger.exception("Falha ao atualizar a aventura %s", adventure_id)
+        raise HTTPException(status_code=503, detail="Não foi possível atualizar a aventura.") from error
+    return {"id": adventure_id, **adventure.model_dump()}
 
 
 def initialize_encounters(cursor) -> None:
@@ -890,11 +1103,17 @@ def list_encounters() -> dict[str, list[dict[str, object]]]:
     try:
         with pyodbc.connect(get_connection_string(), timeout=5) as connection:
             cursor = connection.cursor()
-            cursor.execute("SELECT OBJECT_ID(N'dbo.Encounters', N'U')")
-            if cursor.fetchone()[0] is None:
+            cursor.execute("SELECT OBJECT_ID(N'dbo.Encounters', N'U'), OBJECT_ID(N'dbo.EncounterAdventures', N'U')")
+            encounters_table, links_table = cursor.fetchone()
+            if encounters_table is None:
                 return {"results": []}
-            cursor.execute("SELECT EncounterId, Name FROM dbo.Encounters ORDER BY Name, EncounterId")
-            return {"results": [{"id": row.EncounterId, "name": row.Name} for row in cursor.fetchall()]}
+            association = "links.AdventureId" if links_table is not None else "NULL AS AdventureId"
+            join = " LEFT JOIN dbo.EncounterAdventures AS links ON links.EncounterId = encounters.EncounterId" if links_table is not None else ""
+            cursor.execute(
+                f"SELECT encounters.EncounterId, encounters.Name, {association} "
+                f"FROM dbo.Encounters AS encounters{join} ORDER BY encounters.Name, encounters.EncounterId"
+            )
+            return {"results": [{"id": row.EncounterId, "name": row.Name, "adventure_id": row.AdventureId} for row in cursor.fetchall()]}
     except (pyodbc.Error, RuntimeError) as error:
         logger.exception("Falha ao consultar os encontros")
         raise HTTPException(status_code=503, detail="Não foi possível consultar os encontros.") from error
@@ -905,10 +1124,17 @@ def get_encounter(encounter_id: int) -> dict[str, object]:
     try:
         with pyodbc.connect(get_connection_string(), timeout=5) as connection:
             cursor = connection.cursor()
-            cursor.execute("SELECT OBJECT_ID(N'dbo.Encounters', N'U')")
-            if cursor.fetchone()[0] is None:
+            cursor.execute("SELECT OBJECT_ID(N'dbo.Encounters', N'U'), OBJECT_ID(N'dbo.EncounterAdventures', N'U')")
+            encounters_table, links_table = cursor.fetchone()
+            if encounters_table is None:
                 raise HTTPException(status_code=404, detail="Encontro não encontrado.")
-            cursor.execute("SELECT Name, EncounterData FROM dbo.Encounters WHERE EncounterId = ?", (encounter_id,))
+            association = "links.AdventureId" if links_table is not None else "NULL AS AdventureId"
+            join = " LEFT JOIN dbo.EncounterAdventures AS links ON links.EncounterId = encounters.EncounterId" if links_table is not None else ""
+            cursor.execute(
+                f"SELECT encounters.Name, encounters.EncounterData, {association} "
+                f"FROM dbo.Encounters AS encounters{join} WHERE encounters.EncounterId = ?",
+                (encounter_id,),
+            )
             row = cursor.fetchone()
             if row is None:
                 raise HTTPException(status_code=404, detail="Encontro não encontrado.")
@@ -917,14 +1143,14 @@ def get_encounter(encounter_id: int) -> dict[str, object]:
             except ValueError as error:
                 logger.exception("Dados inválidos no encontro %s", encounter_id)
                 raise HTTPException(status_code=503, detail="Os dados deste encontro estão inválidos.") from error
-            return {"id": encounter_id, "name": row.Name, "data": data.model_dump(by_alias=True)}
+            return {"id": encounter_id, "name": row.Name, "adventure_id": row.AdventureId, "data": data.model_dump(by_alias=True)}
     except (pyodbc.Error, RuntimeError) as error:
         logger.exception("Falha ao carregar o encontro %s", encounter_id)
         raise HTTPException(status_code=503, detail="Não foi possível carregar o encontro.") from error
 
 
 @app.post("/api/encounters", status_code=201)
-def create_encounter(encounter: EncounterSave) -> dict[str, int | str]:
+def create_encounter(encounter: EncounterSave) -> dict[str, int | str | None]:
     try:
         with pyodbc.connect(get_connection_string(), timeout=5) as connection:
             cursor = connection.cursor()
@@ -934,15 +1160,17 @@ def create_encounter(encounter: EncounterSave) -> dict[str, int | str]:
                 (encounter.name, encounter.data.model_dump_json(by_alias=True)),
             )
             encounter_id = cursor.fetchone()[0]
+            if encounter.adventure_id is not None:
+                set_encounter_adventure(cursor, encounter_id, encounter.adventure_id)
             connection.commit()
     except (pyodbc.Error, RuntimeError) as error:
         logger.exception("Falha ao salvar o encontro")
         raise HTTPException(status_code=503, detail="Não foi possível salvar o encontro.") from error
-    return {"id": encounter_id, "name": encounter.name}
+    return {"id": encounter_id, "name": encounter.name, "adventure_id": encounter.adventure_id}
 
 
 @app.patch("/api/encounters/{encounter_id}")
-def update_encounter(encounter_id: int, encounter: EncounterSave) -> dict[str, int | str]:
+def update_encounter(encounter_id: int, encounter: EncounterSave) -> dict[str, int | str | None]:
     try:
         with pyodbc.connect(get_connection_string(), timeout=5) as connection:
             cursor = connection.cursor()
@@ -953,8 +1181,10 @@ def update_encounter(encounter_id: int, encounter: EncounterSave) -> dict[str, i
             )
             if cursor.rowcount == 0:
                 raise HTTPException(status_code=404, detail="Encontro não encontrado.")
+            if "adventure_id" in encounter.model_fields_set:
+                set_encounter_adventure(cursor, encounter_id, encounter.adventure_id)
             connection.commit()
     except (pyodbc.Error, RuntimeError) as error:
         logger.exception("Falha ao atualizar o encontro %s", encounter_id)
         raise HTTPException(status_code=503, detail="Não foi possível atualizar o encontro.") from error
-    return {"id": encounter_id, "name": encounter.name}
+    return {"id": encounter_id, "name": encounter.name, "adventure_id": encounter.adventure_id}

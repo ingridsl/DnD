@@ -28,7 +28,10 @@ function EditableCell({ monster, field, label, value, options = [], onSave }) {
     setSaving(true);
     setSaveError("");
     try {
-      const savedValue = draft === "" ? null : field === "type" ? draft : Number(draft);
+      const savedValue = draft.trim() === "" ? null : (
+        field === "type" || field === "name_en" || field === "name_pt"
+          ? draft.trim() : Number(draft)
+      );
       await onSave(monster.id, field, savedValue);
       setEditing(false);
     } catch (error) {
@@ -40,7 +43,7 @@ function EditableCell({ monster, field, label, value, options = [], onSave }) {
 
   const inputProps = {
     "aria-label": label,
-    className: `catalog-edit-input${field === "type" ? "" : " numeric"}`,
+    className: `catalog-edit-input${["type", "name_en", "name_pt"].includes(field) ? "" : " numeric"}`,
     onChange: (event) => setDraft(event.target.value),
     value: draft,
   };
@@ -52,6 +55,8 @@ function EditableCell({ monster, field, label, value, options = [], onSave }) {
           <option value="">Selecione</option>
           {options.map((option) => <option key={option} value={option}>{option}</option>)}
         </select>
+      ) : field === "name_en" || field === "name_pt" ? (
+        <input {...inputProps} maxLength="200" required={field === "name_en"} type="text" />
       ) : (
         <input
           {...inputProps}
@@ -123,14 +128,16 @@ function MonsterRow({ monster, types, onSave }) {
             !
           </span>
         )}
-        <span>{monster.name_en}</span>
+        <EditableCell field="name_en" label={`Nome em inglês de ${monster.name_en}`} monster={monster} onSave={onSave} value={monster.name_en} />
       </td>
-      <td>{monster.name_pt || "—"}</td>
+      <td><EditableCell field="name_pt" label={`Nome em português de ${monster.name_en}`} monster={monster} onSave={onSave} value={monster.name_pt} /></td>
+      <td>{monster.homebrew && <span aria-label="Homebrew" role="img">✓</span>}</td>
       {cells.map(([field, label, value, options]) => (
         <td key={field}>
           <EditableCell
             field={field}
             label={label}
+            monster={monster}
             onSave={onSave}
             options={options}
             value={value}
@@ -189,6 +196,11 @@ export default function MonstersPage({ databaseStatus, statusText }) {
   const [typeError, setTypeError] = useState("");
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+  const [newMonster, setNewMonster] = useState({ name_en: "", name_pt: "", homebrew: false });
+  const [creating, setCreating] = useState(false);
+  const [createError, setCreateError] = useState("");
+  const [createSuccess, setCreateSuccess] = useState("");
+  const [revision, setRevision] = useState(0);
 
   useEffect(() => {
     fetch("/api/monster-types")
@@ -231,7 +243,7 @@ export default function MonstersPage({ databaseStatus, statusText }) {
     return () => {
       active = false;
     };
-  }, [filters, page, sort]);
+  }, [filters, page, sort, revision]);
 
   function updateForm(event) {
     setForm({ ...form, [event.target.name]: event.target.value });
@@ -240,13 +252,47 @@ export default function MonstersPage({ databaseStatus, statusText }) {
   function submitSearch(event) {
     event.preventDefault();
     setPage(1);
-    setFilters((current) => ({ ...form, incomplete_only: current.incomplete_only ?? "" }));
+    setFilters((current) => ({
+      ...form,
+      incomplete_only: current.incomplete_only ?? "",
+      homebrew_only: current.homebrew_only ?? "",
+    }));
   }
 
   function toggleIncompleteOnly(event) {
     const incompleteOnly = event.target.checked ? "true" : "";
     setPage(1);
     setFilters((current) => ({ ...current, incomplete_only: incompleteOnly }));
+  }
+
+  function toggleHomebrewOnly(event) {
+    const homebrewOnly = event.target.checked ? "true" : "";
+    setPage(1);
+    setFilters((current) => ({ ...current, homebrew_only: homebrewOnly }));
+  }
+
+  async function createMonster(event) {
+    event.preventDefault();
+    setCreating(true);
+    setCreateError("");
+    setCreateSuccess("");
+    try {
+      const response = await fetch("/api/monsters", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(newMonster),
+      });
+      const body = await response.json();
+      if (!response.ok) throw new Error(typeof body.detail === "string" ? body.detail : "Confira os dados do monstro.");
+      setNewMonster({ name_en: "", name_pt: "", homebrew: false });
+      setCreateSuccess("Monstro cadastrado. Ajuste os filtros para encontrá-lo.");
+      setPage(1);
+      setRevision((current) => current + 1);
+    } catch (requestError) {
+      setCreateError(requestError.message);
+    } finally {
+      setCreating(false);
+    }
   }
 
   function sortBy(field) {
@@ -265,16 +311,16 @@ export default function MonstersPage({ databaseStatus, statusText }) {
     });
     const body = await response.json();
     if (!response.ok) {
-      throw new Error(body.detail || "Não foi possível salvar as alterações.");
+      throw new Error(typeof body.detail === "string" ? body.detail : "Confira o valor informado.");
     }
 
-    setFilters((current) => current.incomplete_only ? { ...current } : current);
     setCatalog((current) => ({
       ...current,
       results: current.results.map((monster) =>
         monster.id === monsterId ? { ...monster, [field]: value } : monster,
       ),
     }));
+    setRevision((current) => current + 1);
   }
 
   const pageCount = Math.max(1, Math.ceil(catalog.total / pageSize));
@@ -302,6 +348,23 @@ export default function MonstersPage({ databaseStatus, statusText }) {
       </section>
 
       <section className="monster-catalog" aria-label="Catálogo de monstros">
+        <form className="monster-create" onSubmit={createMonster}>
+          <label>
+            Nome em inglês
+            <input maxLength="200" onChange={(event) => setNewMonster({ ...newMonster, name_en: event.target.value })} required value={newMonster.name_en} />
+          </label>
+          <label>
+            Nome em português (opcional)
+            <input maxLength="200" onChange={(event) => setNewMonster({ ...newMonster, name_pt: event.target.value })} value={newMonster.name_pt} />
+          </label>
+          <label className="monster-create-homebrew">
+            <input checked={newMonster.homebrew} onChange={(event) => setNewMonster({ ...newMonster, homebrew: event.target.checked })} type="checkbox" />
+            Homebrew
+          </label>
+          <button className="search-button" disabled={creating} type="submit">{creating ? "Adicionando..." : "Adicionar monstro"}</button>
+        </form>
+        {createError && <p className="catalog-message error-message" role="alert">{createError}</p>}
+        {createSuccess && <p className="catalog-message type-success" role="status">{createSuccess}</p>}
         <form className="monster-filters" onSubmit={submitSearch}>
           <label className="filter-search">
             Nome em português ou inglês
@@ -340,14 +403,24 @@ export default function MonstersPage({ databaseStatus, statusText }) {
             <input min="0" name="xp_max" onChange={updateForm} type="number" value={form.xp_max} />
           </label>
           <button className="search-button" type="submit">Buscar monstros</button>
-          <label className="filter-incomplete">
-            <input
-              checked={Boolean(filters.incomplete_only)}
-              onChange={toggleIncompleteOnly}
-              type="checkbox"
-            />
-            Mostrar só incompletos
-          </label>
+          <div className="monster-filter-checks">
+            <label className="filter-incomplete">
+              <input
+                checked={Boolean(filters.incomplete_only)}
+                onChange={toggleIncompleteOnly}
+                type="checkbox"
+              />
+              Mostrar só incompletos
+            </label>
+            <label className="filter-incomplete">
+              <input
+                checked={Boolean(filters.homebrew_only)}
+                onChange={toggleHomebrewOnly}
+                type="checkbox"
+              />
+              Mostrar só homebrew
+            </label>
+          </div>
         </form>
 
         <div className="catalog-summary" aria-live="polite">
@@ -371,6 +444,7 @@ export default function MonstersPage({ databaseStatus, statusText }) {
                 <tr>
                   <SortHeader field="name_en" label="Nome (EN)" onSort={sortBy} sort={sort} />
                   <SortHeader field="name_pt" label="Nome (PT)" onSort={sortBy} sort={sort} />
+                  <th scope="col">Homebrew</th>
                   <SortHeader field="type" label="Tipo" onSort={sortBy} sort={sort} />
                   <SortHeader field="cr" label="ND" onSort={sortBy} sort={sort}>
                     <span className="nd-help" title={ndHelpText}>

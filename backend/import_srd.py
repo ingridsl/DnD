@@ -90,6 +90,7 @@ def import_monsters(combat_only: bool = False) -> int:
                     SourceSlug NVARCHAR(160) NOT NULL,
                     NameEnglish NVARCHAR(200) NOT NULL,
                     NamePortuguese NVARCHAR(200) NULL,
+                    IsHomebrew BIT NOT NULL CONSTRAINT DF_MonsterCatalog_IsHomebrew DEFAULT 0,
                     CreatureType NVARCHAR(100) NULL,
                     ChallengeRating DECIMAL(6,3) NULL,
                     Experience INT NULL,

@@ -4,6 +4,7 @@ from unittest.mock import MagicMock, patch
 
 import pyodbc
 from fastapi import HTTPException
+from pydantic import ValidationError
 
 import main
 
@@ -143,6 +144,22 @@ class ExternalCatalogTests(unittest.TestCase):
 
 
 class MonsterUpdateTests(unittest.TestCase):
+    @patch.object(main, "get_connection_string", return_value="connection")
+    @patch.object(main.pyodbc, "connect")
+    def test_updates_both_names_and_normalizes_optional_portuguese(self, connect, _connection_string):
+        cursor = connect.return_value.__enter__.return_value.cursor.return_value
+        cursor.rowcount = 1
+        main.update_monster(7, main.MonsterUpdate(name_en=" Dragon ", name_pt="  "))
+        self.assertEqual(cursor.execute.call_args.args, (
+            "UPDATE dbo.MonsterCatalog SET NameEnglish = ?, NamePortuguese = ? WHERE MonsterId = ?",
+            ["Dragon", None, 7],
+        ))
+
+    def test_rejects_empty_or_null_english_name(self):
+        for value in ("  ", None):
+            with self.subTest(value=value), self.assertRaises(ValidationError):
+                main.MonsterUpdate(name_en=value)
+
     @patch.object(main.pyodbc, "connect")
     def test_updates_only_the_submitted_fields(self, connect):
         connection = MagicMock()
@@ -182,6 +199,62 @@ class MonsterUpdateTests(unittest.TestCase):
 
         self.assertEqual(raised.exception.status_code, 400)
         self.assertEqual(cursor.execute.call_count, 2)
+
+
+class MonsterCreationAndHomebrewTests(unittest.TestCase):
+    def list_catalog(self, **kwargs):
+        return main.list_monsters(
+            q="", creature_type="", cr_min=None, cr_max=None, xp_min=None, xp_max=None,
+            page=1, page_size=50, sort_by="name_en", sort_direction="asc", **kwargs,
+        )
+
+    @patch.object(main, "get_connection_string", return_value="connection")
+    @patch.object(main.pyodbc, "connect")
+    def test_creation_persists_both_homebrew_choices(self, connect, _connection_string):
+        connection = connect.return_value.__enter__.return_value
+        cursor = connection.cursor.return_value
+        cursor.fetchone.return_value = (42,)
+        for homebrew in (False, True):
+            with self.subTest(homebrew=homebrew):
+                result = main.create_monster(main.MonsterCreate(
+                    name_en=" Creature ", name_pt=" Criatura ", homebrew=homebrew,
+                ))
+                self.assertEqual(result, {"id": 42})
+                query, params = cursor.execute.call_args.args
+                self.assertIn("IsHomebrew", query)
+                self.assertEqual(params[0], "Manual")
+                self.assertEqual(params[3:], ("Creature", "Criatura", homebrew))
+        self.assertEqual(connection.commit.call_count, 2)
+
+    def test_creation_rejects_whitespace_name(self):
+        with self.assertRaises(ValidationError):
+            main.MonsterCreate(name_en="   ")
+
+    @patch.object(main, "get_connection_string", return_value="connection")
+    @patch.object(main.pyodbc, "connect")
+    def test_filter_and_result_include_homebrew(self, connect, _connection_string):
+        cursor = connect.return_value.__enter__.return_value.cursor.return_value
+        cursor.fetchone.side_effect = [(1,), (1,)]
+        cursor.fetchall.return_value = [MagicMock(
+            MonsterId=1, NameEnglish="Creature", NamePortuguese=None, CreatureType=None,
+            ChallengeRating=None, Experience=None, PageEnglish=None, PagePortuguese=None,
+            SourceKey="Manual", IsHomebrew=True,
+        )]
+        result = self.list_catalog(homebrew_only=True)
+        self.assertTrue(result["results"][0]["homebrew"])
+        self.assertIn("WHERE IsHomebrew = 1", cursor.execute.call_args_list[1].args[0])
+        self.assertIn("WHERE IsHomebrew = 1", cursor.execute.call_args_list[2].args[0])
+
+    @patch.object(main, "get_connection_string", return_value="connection")
+    @patch.object(main.pyodbc, "connect")
+    def test_old_catalog_without_column_remains_readable_and_filter_is_empty(self, connect, _connection_string):
+        cursor = connect.return_value.__enter__.return_value.cursor.return_value
+        cursor.fetchone.side_effect = [(None,), (0,)]
+        cursor.fetchall.return_value = []
+        result = self.list_catalog(homebrew_only=True)
+        self.assertEqual(result["total"], 0)
+        self.assertIn("WHERE 1 = 0", cursor.execute.call_args_list[1].args[0])
+        self.assertIn("CAST(0 AS BIT) AS IsHomebrew", cursor.execute.call_args_list[2].args[0])
 
 
 class NpcListingTests(unittest.TestCase):
@@ -512,13 +585,17 @@ class EncounterTests(unittest.TestCase):
         cursor.fetchone.return_value = (17,)
         encounter = self.encounter()
 
-        self.assertEqual(main.create_encounter(encounter), {"id": 17, "name": "Emboscada"})
+        self.assertEqual(main.create_encounter(encounter), {
+            "id": 17, "name": "Emboscada", "adventure_id": None,
+        })
         encoded = cursor.execute.call_args.args[1][1]
         self.assertEqual(json.loads(encoded)["allies"][0]["usedSlots"]["1"], [[True, True]])
         self.assertFalse(json.loads(encoded)["enemies"][0]["countForMultiplier"])
         connection.commit.assert_called_once()
 
-        cursor.fetchone.side_effect = [(1,), MagicMock(Name="Emboscada", EncounterData=encoded)]
+        cursor.fetchone.side_effect = [
+            (1, None), MagicMock(Name="Emboscada", EncounterData=encoded, AdventureId=None),
+        ]
         result = main.get_encounter(17)
         self.assertEqual(result["data"], encounter.data.model_dump(by_alias=True))
 
@@ -542,6 +619,107 @@ class EncounterTests(unittest.TestCase):
         data["name"] = "   "
         with self.assertRaises(ValueError):
             main.EncounterSave.model_validate(data)
+
+    @patch.object(main, "get_connection_string", return_value="connection")
+    @patch.object(main.pyodbc, "connect")
+    def test_move_or_remove_existing_encounter_adventure(self, connect, _connection_string):
+        cursor = connect.return_value.__enter__.return_value.cursor.return_value
+        cursor.rowcount = 1
+        encounter = self.encounter().model_copy(update={"adventure_id": 5})
+        cursor.fetchone.return_value = (1,)
+        result = main.update_encounter(17, encounter)
+        self.assertEqual(result["adventure_id"], 5)
+        self.assertEqual(cursor.execute.call_args.args, (
+            "INSERT INTO dbo.EncounterAdventures (EncounterId, AdventureId) VALUES (?, ?)", (17, 5),
+        ))
+        cursor.reset_mock()
+        encounter = encounter.model_copy(update={"adventure_id": None})
+        main.update_encounter(17, encounter)
+        self.assertEqual(cursor.execute.call_args.args, (
+            "DELETE FROM dbo.EncounterAdventures WHERE EncounterId = ?", (17,),
+        ))
+
+    @patch.object(main, "get_connection_string", return_value="connection")
+    @patch.object(main.pyodbc, "connect")
+    def test_invalid_adventure_does_not_commit_encounter(self, connect, _connection_string):
+        connection = connect.return_value.__enter__.return_value
+        cursor = connection.cursor.return_value
+        cursor.fetchone.side_effect = [(17,), None]
+        with self.assertRaises(HTTPException) as raised:
+            main.create_encounter(self.encounter().model_copy(update={"adventure_id": 99}))
+        self.assertEqual(raised.exception.status_code, 404)
+        connection.commit.assert_not_called()
+
+    @patch.object(main, "get_connection_string", return_value="connection")
+    @patch.object(main.pyodbc, "connect")
+    def test_autosave_without_adventure_field_preserves_association(self, connect, _connection_string):
+        cursor = connect.return_value.__enter__.return_value.cursor.return_value
+        cursor.rowcount = 1
+        main.update_encounter(17, self.encounter())
+        self.assertEqual(cursor.execute.call_count, 2)
+        self.assertIn("UPDATE dbo.Encounters", cursor.execute.call_args.args[0])
+
+    @patch.object(main, "get_connection_string", return_value="connection")
+    @patch.object(main.pyodbc, "connect")
+    def test_list_reads_existing_encounters_without_link_table(self, connect, _connection_string):
+        cursor = connect.return_value.__enter__.return_value.cursor.return_value
+        cursor.fetchone.return_value = (1, None)
+        cursor.fetchall.return_value = [MagicMock(EncounterId=3, Name="Antigo", AdventureId=None)]
+        self.assertEqual(main.list_encounters(), {"results": [
+            {"id": 3, "name": "Antigo", "adventure_id": None},
+        ]})
+        self.assertIn("NULL AS AdventureId", cursor.execute.call_args.args[0])
+
+    @patch.object(main, "get_connection_string", return_value="connection")
+    @patch.object(main.pyodbc, "connect")
+    def test_list_and_load_return_saved_adventure(self, connect, _connection_string):
+        cursor = connect.return_value.__enter__.return_value.cursor.return_value
+        cursor.fetchone.return_value = (1, 1)
+        cursor.fetchall.return_value = [MagicMock(EncounterId=3, Name="Torre", AdventureId=5)]
+        self.assertEqual(main.list_encounters()["results"][0]["adventure_id"], 5)
+        self.assertIn("LEFT JOIN dbo.EncounterAdventures", cursor.execute.call_args.args[0])
+        cursor.fetchone.side_effect = [
+            (1, 1),
+            MagicMock(Name="Torre", AdventureId=5, EncounterData=self.encounter().data.model_dump_json(by_alias=True)),
+        ]
+        self.assertEqual(main.get_encounter(3)["adventure_id"], 5)
+
+
+class AdventureTests(unittest.TestCase):
+    def test_requires_only_nonblank_name_and_valid_optional_level(self):
+        adventure = main.AdventureSave(name=" Jornada ")
+        self.assertEqual(adventure.model_dump(), {
+            "name": "Jornada", "recommended_level": None, "description": "",
+        })
+        for values in ({"name": "  "}, {"name": "A", "recommended_level": 0},
+                       {"name": "A", "recommended_level": 21}):
+            with self.subTest(values=values), self.assertRaises(ValidationError):
+                main.AdventureSave(**values)
+
+    @patch.object(main, "get_connection_string", return_value="connection")
+    @patch.object(main.pyodbc, "connect")
+    def test_create_and_update_adventure(self, connect, _connection_string):
+        connection = connect.return_value.__enter__.return_value
+        cursor = connection.cursor.return_value
+        cursor.fetchone.return_value = (9,)
+        cursor.rowcount = 1
+        adventure = main.AdventureSave(name="Viagem", recommended_level=3, description="A torre")
+        created = main.create_adventure(adventure)
+        self.assertEqual(created, {"id": 9, **adventure.model_dump()})
+        self.assertEqual(cursor.execute.call_args.args[1], ("Viagem", 3, "A torre"))
+        self.assertEqual(main.update_adventure(9, adventure), created)
+        self.assertEqual(cursor.execute.call_args.args[1], ("Viagem", 3, "A torre", 9))
+        self.assertEqual(connection.commit.call_count, 2)
+
+    @patch.object(main, "get_connection_string", return_value="connection")
+    @patch.object(main.pyodbc, "connect")
+    def test_update_missing_adventure_returns_404(self, connect, _connection_string):
+        connection = connect.return_value.__enter__.return_value
+        connection.cursor.return_value.rowcount = 0
+        with self.assertRaises(HTTPException) as raised:
+            main.update_adventure(99, main.AdventureSave(name="Perdida"))
+        self.assertEqual(raised.exception.status_code, 404)
+        connection.commit.assert_not_called()
 
 
 if __name__ == "__main__":

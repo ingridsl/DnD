@@ -357,6 +357,45 @@ input[type="checkbox"]:disabled {
   padding-bottom: 24px;
 }
 
+.monster-create {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: 12px;
+  margin-bottom: 16px;
+  padding: 20px;
+  border: 1px solid var(--line);
+  background: rgb(181 137 255 / 3%);
+}
+
+.monster-create label:not(.monster-create-homebrew) {
+  display: grid;
+  flex: 1 1 180px;
+  gap: 8px;
+  color: #b6aec4;
+  font-size: 11px;
+}
+
+.monster-create input:not([type="checkbox"]) {
+  width: 100%;
+  height: 40px;
+  padding: 0 11px;
+  border: 1px solid #342b43;
+  border-radius: 2px;
+  color: #f3efff;
+  background: #100d16;
+  font: inherit;
+}
+
+.monster-create-homebrew {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 40px;
+  color: #b6aec4;
+  font-size: 11px;
+}
+
 .monster-filters {
   display: grid;
   grid-template-columns: minmax(200px, 2fr) minmax(130px, 1fr) repeat(4, minmax(95px, 0.7fr)) auto;
@@ -374,8 +413,14 @@ input[type="checkbox"]:disabled {
   font-size: 11px;
 }
 
-.monster-filters .filter-incomplete {
+.monster-filter-checks {
   grid-column: 1 / -1;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px 24px;
+}
+
+.monster-filters .filter-incomplete {
   display: flex;
   align-items: center;
   width: fit-content;
@@ -784,7 +829,8 @@ input[type="checkbox"]:disabled {
 }
 
 .encounter-panel input:not([type="checkbox"]),
-.encounter-panel select {
+.encounter-panel select,
+.encounter-panel textarea {
   min-width: 0;
   width: 100%;
   height: 40px;
@@ -796,8 +842,15 @@ input[type="checkbox"]:disabled {
   font: inherit;
 }
 
+.encounter-panel textarea {
+  min-height: 100px;
+  padding: 10px;
+  resize: vertical;
+}
+
 .encounter-panel input:focus-visible,
 .encounter-panel select:focus-visible,
+.encounter-panel textarea:focus-visible,
 .encounter-panel button:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 2px;
@@ -826,6 +879,16 @@ input[type="checkbox"]:disabled {
 }
 
 .encounter-panel form {
+  margin-top: 12px;
+}
+
+.adventure-form,
+.encounter-panel form > label + label {
+  display: grid;
+  gap: 12px;
+}
+
+.encounter-panel form > label + label {
   margin-top: 12px;
 }
 

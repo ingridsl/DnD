@@ -109,6 +109,85 @@ function CatalogPicker({ label, items, status, onAdd }) {
   );
 }
 
+function AdventureManager({ adventures, onSaved }) {
+  const [id, setId] = useState("");
+  const [name, setName] = useState("");
+  const [level, setLevel] = useState("");
+  const [description, setDescription] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const [message, setMessage] = useState("");
+
+  function selectAdventure(value) {
+    const adventure = adventures.find((item) => String(item.id) === value);
+    setId(value);
+    setName(adventure?.name || "");
+    setLevel(adventure?.recommended_level == null ? "" : String(adventure.recommended_level));
+    setDescription(adventure?.description || "");
+    setError("");
+    setMessage("");
+  }
+
+  async function saveAdventure(event) {
+    event.preventDefault();
+    setError("");
+    setMessage("");
+    if (!name.trim()) {
+      setError("Informe o nome da aventura.");
+      return;
+    }
+    setBusy(true);
+    try {
+      const response = await fetch(id ? `/api/adventures/${id}` : "/api/adventures", {
+        method: id ? "PATCH" : "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          name: name.trim(), recommended_level: level === "" ? null : Number(level), description,
+        }),
+      });
+      const data = await response.json();
+      if (!response.ok) throw new Error(typeof data.detail === "string" ? data.detail : "Confira os dados da aventura.");
+      onSaved(data);
+      setId(String(data.id));
+      setName(data.name);
+      setMessage("Aventura salva.");
+    } catch (requestError) {
+      setError(requestError.message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <section className="encounter-panel">
+      <h2>Aventuras</h2>
+      <label>Selecionar aventura para editar
+        <select value={id} disabled={busy} onChange={(event) => selectAdventure(event.target.value)}>
+          <option value="">Nova aventura</option>
+          {adventures.map((adventure) => <option key={adventure.id} value={adventure.id}>{adventure.name}</option>)}
+        </select>
+      </label>
+      <form className="adventure-form" onSubmit={saveAdventure}>
+        <label>Nome da aventura
+          <input maxLength="100" required value={name} onChange={(event) => setName(event.target.value)} />
+        </label>
+        <label>Nível recomendado de início (opcional)
+          <input type="number" min="1" max="20" step="1" value={level} onChange={(event) => setLevel(event.target.value)} />
+        </label>
+        <label>Descrição (opcional)
+          <textarea maxLength="10000" value={description} onChange={(event) => setDescription(event.target.value)} />
+        </label>
+        <div className="encounter-save-actions">
+          <button type="submit" className="search-button" disabled={busy}>Salvar aventura</button>
+          <button type="button" className="cell-action cancel" disabled={busy} onClick={() => selectAdventure("")}>Nova aventura</button>
+        </div>
+      </form>
+      {error && <p className="error-message" role="alert">{error}</p>}
+      {message && <p role="status">{message}</p>}
+    </section>
+  );
+}
+
 export default function EncounterPage({ databaseStatus, statusText }) {
   const [playerCount, setPlayerCount] = useState("4");
   const [playerLevel, setPlayerLevel] = useState("1");
@@ -121,6 +200,10 @@ export default function EncounterPage({ databaseStatus, statusText }) {
   const [encounters, setEncounters] = useState([]);
   const [encounterId, setEncounterId] = useState("");
   const [encounterName, setEncounterName] = useState("");
+  const [adventures, setAdventures] = useState([]);
+  const [adventureId, setAdventureId] = useState("");
+  const [savedAdventureId, setSavedAdventureId] = useState("");
+  const [adventureListError, setAdventureListError] = useState("");
   const [encounterError, setEncounterError] = useState("");
   const [listError, setListError] = useState("");
   const [saveMessage, setSaveMessage] = useState("");
@@ -139,10 +222,11 @@ export default function EncounterPage({ databaseStatus, statusText }) {
 
   useEffect(() => {
     if (autoSaveTick === 0 || !encounterId) return;
-    const payload = JSON.stringify({
+    const payloadData = {
       name: encounterName.trim(),
       data: { playerCount, playerLevel, allies, enemies },
-    });
+    };
+    const payload = JSON.stringify(payloadData);
     saveQueue.current = saveQueue.current.then(async () => {
       const response = await fetch(`/api/encounters/${encounterId}`, {
         method: "PATCH",
@@ -150,7 +234,9 @@ export default function EncounterPage({ databaseStatus, statusText }) {
         body: payload,
       });
       if (!response.ok) throw new Error("Não foi possível salvar o uso das magias.");
-      setSavedSnapshot(payload);
+      setSavedSnapshot(JSON.stringify({
+        ...payloadData, adventure_id: savedAdventureId ? Number(savedAdventureId) : null,
+      }));
     }).catch((error) => setEncounterError(error.message));
     // Dispara somente quando um espaço de magia é marcado pelo usuário.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -167,6 +253,9 @@ export default function EncounterPage({ databaseStatus, statusText }) {
     loadJson("/api/encounters", controller.signal)
       .then((data) => { if (!controller.signal.aborted) setEncounters(data.results); })
       .catch(() => { if (!controller.signal.aborted) setListError("Não foi possível carregar a lista de encontros."); });
+    loadJson("/api/adventures", controller.signal)
+      .then((data) => { if (!controller.signal.aborted) setAdventures(data.results); })
+      .catch(() => { if (!controller.signal.aborted) setAdventureListError("Não foi possível carregar as aventuras."); });
     return () => controller.abort();
   }, []);
 
@@ -218,13 +307,15 @@ export default function EncounterPage({ databaseStatus, statusText }) {
   }
 
   async function selectEncounter(id) {
-    if ((encounterName || allies.length || enemies.length || playerCount !== "4" || playerLevel !== "1") &&
+    if ((encounterName || adventureId || allies.length || enemies.length || playerCount !== "4" || playerLevel !== "1") &&
       !window.confirm("As alterações não salvas serão perdidas. Continuar?")) return;
     setEncounterError("");
     setSaveMessage("");
     if (!id) {
       setEncounterId("");
       setEncounterName("");
+      setAdventureId("");
+      setSavedAdventureId("");
       setPlayerCount("4");
       setPlayerLevel("1");
       setAllies([]);
@@ -238,6 +329,8 @@ export default function EncounterPage({ databaseStatus, statusText }) {
       const saved = await loadJson(`/api/encounters/${id}`);
       setEncounterId(String(saved.id));
       setEncounterName(saved.name);
+      setAdventureId(saved.adventure_id == null ? "" : String(saved.adventure_id));
+      setSavedAdventureId(saved.adventure_id == null ? "" : String(saved.adventure_id));
       setPlayerCount(saved.data.playerCount);
       setPlayerLevel(saved.data.playerLevel);
       setAllies(saved.data.allies);
@@ -265,6 +358,7 @@ export default function EncounterPage({ databaseStatus, statusText }) {
       const payload = JSON.stringify({
         name: encounterName.trim(),
         data: { playerCount, playerLevel, allies, enemies },
+        adventure_id: adventureId ? Number(adventureId) : null,
       });
       const response = await fetch(encounterId ? `/api/encounters/${encounterId}` : "/api/encounters", {
         method: encounterId ? "PATCH" : "POST",
@@ -275,6 +369,7 @@ export default function EncounterPage({ databaseStatus, statusText }) {
       const saved = await response.json();
       setEncounterId(String(saved.id));
       setEncounterName(saved.name);
+      setSavedAdventureId(saved.adventure_id == null ? "" : String(saved.adventure_id));
       setEncounters((current) => [...current.filter((item) => item.id !== saved.id), saved]
         .sort((a, b) => a.name.localeCompare(b.name, "pt-BR")));
       setSavedSnapshot(payload);
@@ -305,6 +400,7 @@ export default function EncounterPage({ databaseStatus, statusText }) {
   const currentSnapshot = JSON.stringify({
     name: encounterName.trim(),
     data: { playerCount, playerLevel, allies, enemies },
+    adventure_id: adventureId ? Number(adventureId) : null,
   });
 
   return (
@@ -327,20 +423,39 @@ export default function EncounterPage({ databaseStatus, statusText }) {
       </section>
 
       <div className="encounter-layout">
+        <AdventureManager adventures={adventures} onSaved={(saved) => setAdventures((current) =>
+          [...current.filter((item) => item.id !== saved.id), saved]
+            .sort((a, b) => a.name.localeCompare(b.name, "pt-BR"))
+        )} />
         <section className="encounter-panel">
           <h2>Encontros salvos</h2>
           <label>Carregar encontro
             <select value={encounterId} disabled={busy} onChange={(event) => selectEncounter(event.target.value)}>
               <option value="">Novo encontro</option>
-              {encounters.map((encounter) => (
+              {encounters.filter((encounter) => !adventures.some((adventure) => adventure.id === encounter.adventure_id)).map((encounter) => (
                 <option key={encounter.id} value={encounter.id}>{encounter.name}</option>
               ))}
+              {adventures.map((adventure) => {
+                const grouped = encounters.filter((encounter) => encounter.adventure_id === adventure.id);
+                return grouped.length > 0 && (
+                  <optgroup key={adventure.id} label={adventure.name}>
+                    {grouped.map((encounter) => <option key={encounter.id} value={encounter.id}>{encounter.name}</option>)}
+                  </optgroup>
+                );
+              })}
             </select>
           </label>
           {listError && <p className="error-message" role="alert">{listError}</p>}
+          {adventureListError && <p className="error-message" role="alert">{adventureListError}</p>}
           <form onSubmit={saveEncounter}>
             <label>Nome do encontro
               <input maxLength="100" value={encounterName} onChange={(event) => setEncounterName(event.target.value)} />
+            </label>
+            <label>Aventura do encontro
+              <select value={adventureId} disabled={!!adventureListError} onChange={(event) => setAdventureId(event.target.value)}>
+                <option value="">Sem aventura</option>
+                {adventures.map((adventure) => <option key={adventure.id} value={adventure.id}>{adventure.name}</option>)}
+              </select>
             </label>
             <div className="encounter-save-actions">
               <button type="submit" className="search-button" disabled={busy || Object.keys(loadingNpcs).length > 0}>Salvar encontro</button>
