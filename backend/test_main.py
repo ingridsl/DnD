@@ -40,6 +40,30 @@ class StatusEndpointTests(unittest.TestCase):
         self.assertEqual(raised.exception.status_code, 503)
 
 
+class MonsterTypeCountTests(unittest.TestCase):
+    @patch.object(main, "get_connection_string", return_value="connection")
+    @patch.object(main.pyodbc, "connect")
+    def test_counts_catalog_types_including_untyped_monsters(self, connect, _connection_string):
+        cursor = connect.return_value.__enter__.return_value.cursor.return_value
+        cursor.fetchall.return_value = [
+            MagicMock(CreatureType="Beast", Total=4),
+            MagicMock(CreatureType=None, Total=2),
+        ]
+        self.assertEqual(main.monster_type_counts(), {"results": [
+            {"type": "Beast", "count": 4}, {"type": None, "count": 2},
+        ]})
+        query = cursor.execute.call_args.args[0]
+        self.assertIn("GROUP BY NULLIF(LTRIM(RTRIM(CreatureType)), '')", query)
+        self.assertIn("COUNT(*)", query)
+
+    @patch.object(main, "get_connection_string", return_value="connection")
+    @patch.object(main.pyodbc, "connect", side_effect=pyodbc.Error("connection failed"))
+    def test_database_failure_is_reported(self, _connect, _connection_string):
+        with self.assertRaises(HTTPException) as raised:
+            main.monster_type_counts()
+        self.assertEqual(raised.exception.status_code, 503)
+
+
 class ExternalCatalogTests(unittest.TestCase):
     @patch.object(main, "_get_external_json")
     def test_lists_open5e_spells_with_external_detail_links(self, get_external_json):
@@ -793,6 +817,57 @@ class AdventureTests(unittest.TestCase):
         with self.assertRaises(HTTPException) as raised:
             main.update_adventure(99, main.AdventureSave(name="Perdida"))
         self.assertEqual(raised.exception.status_code, 404)
+        connection.commit.assert_not_called()
+
+    @patch.object(main, "get_connection_string", return_value="connection")
+    @patch.object(main.pyodbc, "connect")
+    def test_delete_adventure_and_associated_encounters_in_transaction(self, connect, _connection_string):
+        connection = connect.return_value.__enter__.return_value
+        cursor = connection.cursor.return_value
+        cursor.fetchone.side_effect = [(1, 1), (9,)]
+        self.assertEqual(main.delete_adventure(9), {"deleted": True})
+        calls = cursor.execute.call_args_list
+        self.assertIn("UPDLOCK, HOLDLOCK", calls[1].args[0])
+        self.assertIn("DELETE FROM dbo.EncounterAdventures", calls[2].args[0])
+        self.assertIn("OUTPUT DELETED.EncounterId", calls[2].args[0])
+        self.assertIn("DELETE FROM dbo.Encounters", calls[2].args[0])
+        self.assertEqual(calls[2].args[1], (9,))
+        self.assertEqual(calls[3].args, ("DELETE FROM dbo.Adventures WHERE AdventureId = ?", (9,)))
+        connection.commit.assert_called_once()
+
+    @patch.object(main, "get_connection_string", return_value="connection")
+    @patch.object(main.pyodbc, "connect")
+    def test_delete_adventure_without_link_table(self, connect, _connection_string):
+        connection = connect.return_value.__enter__.return_value
+        cursor = connection.cursor.return_value
+        cursor.fetchone.side_effect = [(1, None), (9,)]
+        self.assertEqual(main.delete_adventure(9), {"deleted": True})
+        self.assertEqual(cursor.execute.call_count, 3)
+        connection.commit.assert_called_once()
+
+    @patch.object(main, "get_connection_string", return_value="connection")
+    @patch.object(main.pyodbc, "connect")
+    def test_delete_missing_adventure_rolls_back(self, connect, _connection_string):
+        connection = connect.return_value.__enter__.return_value
+        cursor = connection.cursor.return_value
+        cursor.fetchone.side_effect = [(1, 1), None]
+        with self.assertRaises(HTTPException) as raised:
+            main.delete_adventure(99)
+        self.assertEqual(raised.exception.status_code, 404)
+        connection.rollback.assert_called_once()
+        connection.commit.assert_not_called()
+
+    @patch.object(main, "get_connection_string", return_value="connection")
+    @patch.object(main.pyodbc, "connect")
+    def test_delete_encounter_failure_rolls_back_adventure(self, connect, _connection_string):
+        connection = connect.return_value.__enter__.return_value
+        cursor = connection.cursor.return_value
+        cursor.fetchone.side_effect = [(1, 1), (9,)]
+        cursor.execute.side_effect = [None, None, pyodbc.Error("delete failed")]
+        with self.assertRaises(HTTPException) as raised:
+            main.delete_adventure(9)
+        self.assertEqual(raised.exception.status_code, 503)
+        connection.rollback.assert_called_once()
         connection.commit.assert_not_called()
 
 

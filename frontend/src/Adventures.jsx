@@ -79,6 +79,29 @@ export default function AdventuresPage({ databaseStatus, statusText }) {
     }
   }
 
+  async function deleteAdventure() {
+    const adventure = adventures.find((item) => String(item.id) === id);
+    if (!adventure || !window.confirm(
+      `Excluir a aventura "${adventure.name}" e todos os encontros associados? Esta ação não pode ser desfeita.`,
+    )) return;
+    setBusy(true);
+    setError("");
+    setMessage("");
+    try {
+      const response = await fetch(`/api/adventures/${id}`, { method: "DELETE" });
+      const data = await response.json();
+      if (!response.ok) throw new Error(typeof data.detail === "string" ? data.detail : "Não foi possível excluir a aventura.");
+      setAdventures((current) => current.filter((item) => String(item.id) !== id));
+      setEncounters((current) => current.filter((item) => String(item.adventure_id) !== id));
+      selectAdventure("");
+      setMessage("Aventura e encontros associados excluídos.");
+    } catch (requestError) {
+      setError(requestError.message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
   const associatedEncounters = encounters.filter((encounter) => String(encounter.adventure_id) === id);
 
   return (
@@ -121,6 +144,7 @@ export default function AdventuresPage({ databaseStatus, statusText }) {
             <div className="encounter-save-actions">
               <button type="submit" className="search-button" disabled={busy}>Salvar aventura</button>
               <button type="button" className="cell-action cancel" disabled={busy} onClick={() => selectAdventure("")}>Nova aventura</button>
+              {id && <button type="button" className="cell-action adventure-delete" disabled={busy} onClick={deleteAdventure}>Excluir aventura</button>}
             </div>
           </form>
           {error && <p className="error-message" role="alert">{error}</p>}

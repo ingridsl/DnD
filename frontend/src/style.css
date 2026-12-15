@@ -333,6 +333,56 @@ input[type="checkbox"]:disabled {
   color: #8d7aa8;
 }
 
+.monster-chart {
+  display: grid;
+  grid-template-columns: minmax(180px, 260px) minmax(0, 1fr);
+  align-items: center;
+  gap: 48px;
+  padding: 28px;
+  border: 1px solid var(--line);
+  background: rgb(181 137 255 / 3%);
+}
+
+.monster-chart-pie {
+  width: 100%;
+  aspect-ratio: 1;
+  border-radius: 50%;
+}
+
+.monster-chart-total {
+  margin: 0 0 16px;
+  color: #b6aec4;
+  font-size: 13px;
+}
+
+.monster-chart-legend {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  gap: 12px 24px;
+  padding: 0;
+  margin: 0;
+  list-style: none;
+}
+
+.monster-chart-legend li {
+  display: grid;
+  grid-template-columns: 10px 1fr auto;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+}
+
+.monster-chart-legend strong {
+  color: #b6aec4;
+  font-weight: 400;
+}
+
+.monster-chart-swatch {
+  width: 10px;
+  height: 10px;
+  border-radius: 2px;
+}
+
 .monsters-shell {
   width: min(1240px, calc(100% - 64px));
 }
@@ -883,6 +933,10 @@ input[type="checkbox"]:disabled {
   margin-top: 12px;
 }
 
+.adventure-delete {
+  color: #f5a1a1;
+}
+
 .encounter-panel form {
   margin-top: 12px;
 }
@@ -1349,6 +1403,16 @@ footer {
 
   .tool-grid {
     grid-template-columns: 1fr;
+  }
+
+  .monster-chart {
+    grid-template-columns: 1fr;
+    gap: 24px;
+  }
+
+  .monster-chart-pie {
+    width: min(100%, 240px);
+    margin: 0 auto;
   }
 
   .tool-card {

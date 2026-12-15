@@ -7,6 +7,7 @@ import ReferenceCatalogPage from "./ReferenceCatalog.jsx";
 import SheetPage from "./SheetPages.jsx";
 import EncounterPage from "./Encounter.jsx";
 import AdventuresPage from "./Adventures.jsx";
+import MonsterTypeChart from "./MonsterTypeChart.jsx";
 
 const availableTools = [
   {
@@ -39,10 +40,6 @@ const availableTools = [
     description: "Avalie encontros com jogadores, monstros e NPCs.",
     href: "/fichas/partida",
   },
-];
-
-const upcomingTools = [
-  { number: "01", name: "Ordem de iniciativa", description: "Mantenha o combate em movimento." },
 ];
 
 function ToolGrid({ tools }) {
@@ -159,15 +156,7 @@ export default function App() {
         <ToolGrid tools={availableTools} />
       </section>
 
-      <section className="tools-section upcoming-tools" aria-labelledby="upcoming-tools-title">
-        <div className="section-heading">
-          <div>
-            <p className="eyebrow">NA FILA DE DESENVOLVIMENTO</p>
-            <h2 id="upcoming-tools-title">Virão em breve</h2>
-          </div>
-        </div>
-        <ToolGrid tools={upcomingTools} />
-      </section>
+      <MonsterTypeChart />
 
       <footer>
         <span>FEITO PARA QUEM CONDUZ A AVENTURA</span>

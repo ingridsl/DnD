@@ -1063,6 +1063,26 @@ def list_adventures() -> dict[str, list[dict[str, object]]]:
         raise HTTPException(status_code=503, detail="Não foi possível consultar as aventuras.") from error
 
 
+@app.get("/api/monster-type-counts")
+def monster_type_counts() -> dict[str, list[dict[str, object]]]:
+    try:
+        with pyodbc.connect(get_connection_string(), timeout=5) as connection:
+            cursor = connection.cursor()
+            cursor.execute(
+                "SELECT NULLIF(LTRIM(RTRIM(CreatureType)), '') AS CreatureType, COUNT(*) AS Total "
+                "FROM dbo.MonsterCatalog "
+                "GROUP BY NULLIF(LTRIM(RTRIM(CreatureType)), '') "
+                "ORDER BY Total DESC, CreatureType"
+            )
+            return {"results": [
+                {"type": row.CreatureType, "count": row.Total}
+                for row in cursor.fetchall()
+            ]}
+    except (pyodbc.Error, RuntimeError) as error:
+        logger.exception("Falha ao consultar os tipos de monstros")
+        raise HTTPException(status_code=503, detail="Não foi possível consultar os tipos de monstros.") from error
+
+
 @app.post("/api/adventures", status_code=201)
 def create_adventure(adventure: AdventureSave) -> dict[str, object]:
     try:
@@ -1100,6 +1120,48 @@ def update_adventure(adventure_id: int, adventure: AdventureSave) -> dict[str, o
         logger.exception("Falha ao atualizar a aventura %s", adventure_id)
         raise HTTPException(status_code=503, detail="Não foi possível atualizar a aventura.") from error
     return {"id": adventure_id, **adventure.model_dump()}
+
+
+@app.delete("/api/adventures/{adventure_id}")
+def delete_adventure(adventure_id: int) -> dict[str, bool]:
+    try:
+        with pyodbc.connect(get_connection_string(), timeout=5) as connection:
+            try:
+                cursor = connection.cursor()
+                cursor.execute(
+                    "SELECT OBJECT_ID(N'dbo.Adventures', N'U'), "
+                    "OBJECT_ID(N'dbo.EncounterAdventures', N'U')"
+                )
+                adventures_table, links_table = cursor.fetchone()
+                if adventures_table is None:
+                    raise HTTPException(status_code=404, detail="Aventura não encontrada.")
+                cursor.execute(
+                    "SELECT AdventureId FROM dbo.Adventures WITH (UPDLOCK, HOLDLOCK) "
+                    "WHERE AdventureId = ?", (adventure_id,),
+                )
+                if cursor.fetchone() is None:
+                    raise HTTPException(status_code=404, detail="Aventura não encontrada.")
+                if links_table is not None:
+                    cursor.execute(
+                        "DECLARE @DeletedEncounters TABLE (EncounterId INT NOT NULL); "
+                        "DELETE FROM dbo.EncounterAdventures "
+                        "OUTPUT DELETED.EncounterId INTO @DeletedEncounters "
+                        "WHERE AdventureId = ?; "
+                        "DELETE FROM dbo.Encounters "
+                        "WHERE EncounterId IN (SELECT EncounterId FROM @DeletedEncounters);",
+                        (adventure_id,),
+                    )
+                cursor.execute(
+                    "DELETE FROM dbo.Adventures WHERE AdventureId = ?", (adventure_id,),
+                )
+                connection.commit()
+            except (pyodbc.Error, HTTPException):
+                connection.rollback()
+                raise
+    except (pyodbc.Error, RuntimeError) as error:
+        logger.exception("Falha ao excluir a aventura %s", adventure_id)
+        raise HTTPException(status_code=503, detail="Não foi possível excluir a aventura.") from error
+    return {"deleted": True}
 
 
 def initialize_encounters(cursor) -> None:
