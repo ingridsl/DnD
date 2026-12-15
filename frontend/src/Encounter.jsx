@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import Navigation from "./Navigation.jsx";
 import { calculateEncounter } from "./encounterCalculation.js";
 import EncounterNpcSpells from "./EncounterNpcSpells.jsx";
+import { synchronizeEnemyXp } from "./encounterCatalog.js";
 
 const sourceUrl = "https://www.dndbeyond.com/sources/dnd/basic-rules-2014/building-combat-encounters";
 const formatNumber = new Intl.NumberFormat("pt-BR").format;
@@ -38,6 +39,22 @@ async function loadMonsters(signal) {
     (_, index) => loadJson(`/api/monsters?page=${index + 2}&page_size=100&sort_by=name_en`, signal),
   ));
   return [first, ...remaining].flatMap((page) => page.results);
+}
+
+function formatCr(cr) {
+  if (cr == null) return "não informado";
+  return { 0.125: "1/8", 0.25: "1/4", 0.5: "1/2" }[cr] ?? String(cr);
+}
+
+function MonsterReference({ monsterId, monsters, status }) {
+  if (monsterId == null) return null;
+  if (status === "loading") return <p role="status">Carregando monstro de origem...</p>;
+  if (status === "error") return <p className="error-message" role="alert">Não foi possível carregar o monstro de origem.</p>;
+  const monster = monsters.find((item) => item.id === monsterId);
+  if (!monster) return <p>Monstro de origem #{monsterId} não está mais disponível no bestiário.</p>;
+  return (
+    <p>Monstro de origem: {monster.name_pt || monster.name_en} · ND {formatCr(monster.cr)} · Livro: PT {monster.page_pt ?? "não informado"} · EN {monster.page_en ?? "não informado"}</p>
+  );
 }
 
 function EyeIcon({ open }) {
@@ -170,10 +187,12 @@ export default function EncounterPage({ databaseStatus, statusText }) {
 
   useEffect(() => {
     const controller = new AbortController();
-    loadMonsters(controller.signal)
+    const monstersRequest = loadMonsters(controller.signal);
+    const npcsRequest = loadJson("/api/npcs", controller.signal);
+    monstersRequest
       .then((items) => { if (!controller.signal.aborted) { setMonsters(items); setMonsterStatus("ready"); } })
       .catch(() => { if (!controller.signal.aborted) setMonsterStatus("error"); });
-    loadJson("/api/npcs", controller.signal)
+    npcsRequest
       .then((data) => { if (!controller.signal.aborted) { setNpcs(data.results); setNpcStatus("ready"); } })
       .catch(() => { if (!controller.signal.aborted) setNpcStatus("error"); });
     loadJson("/api/encounters", controller.signal)
@@ -198,8 +217,14 @@ export default function EncounterPage({ databaseStatus, statusText }) {
         setEncounterError("Identificador de encontro inválido.");
         setInitialEncounterLoading(false);
       } else {
-        loadJson(`/api/encounters/${initialEncounterId}`, controller.signal)
-          .then((saved) => { if (!controller.signal.aborted) applyEncounter(saved); })
+        Promise.all([
+          loadJson(`/api/encounters/${initialEncounterId}`, controller.signal),
+          monstersRequest,
+          npcsRequest,
+        ])
+          .then(([saved, currentMonsters, currentNpcs]) => {
+            if (!controller.signal.aborted) applyEncounter(saved, currentMonsters, currentNpcs.results);
+          })
           .catch(() => { if (!controller.signal.aborted) setEncounterError("Não foi possível carregar o encontro solicitado."); })
           .finally(() => { if (!controller.signal.aborted) setInitialEncounterLoading(false); });
       }
@@ -254,7 +279,7 @@ export default function EncounterPage({ databaseStatus, statusText }) {
     });
   }
 
-  function applyEncounter(saved) {
+  function applyEncounter(saved, currentMonsters, currentNpcs) {
     setEncounterId(String(saved.id));
     setEncounterName(saved.name);
     setAdventureId(saved.adventure_id == null ? "" : String(saved.adventure_id));
@@ -262,7 +287,7 @@ export default function EncounterPage({ databaseStatus, statusText }) {
     setPlayerCount(saved.data.playerCount);
     setPlayerLevel(saved.data.playerLevel);
     setAllies(saved.data.allies);
-    setEnemies(saved.data.enemies);
+    setEnemies(synchronizeEnemyXp(saved.data.enemies, currentMonsters, currentNpcs));
     nextKey.current = Math.max(-1, ...saved.data.allies.map((ally) => ally.key),
       ...saved.data.enemies.map((enemy) => enemy.key)) + 1;
     setGeneration((value) => value + 1);
@@ -288,8 +313,16 @@ export default function EncounterPage({ databaseStatus, statusText }) {
     }
     setBusy(true);
     try {
-      const saved = await loadJson(`/api/encounters/${id}`);
-      applyEncounter(saved);
+      const [saved, currentMonsters, currentNpcs] = await Promise.all([
+        loadJson(`/api/encounters/${id}`),
+        loadMonsters(),
+        loadJson("/api/npcs"),
+      ]);
+      setMonsters(currentMonsters);
+      setNpcs(currentNpcs.results);
+      setMonsterStatus("ready");
+      setNpcStatus("ready");
+      applyEncounter(saved, currentMonsters, currentNpcs.results);
     } catch (error) {
       setEncounterError(error.message);
     } finally {
@@ -385,7 +418,7 @@ export default function EncounterPage({ databaseStatus, statusText }) {
         <section className="encounter-panel">
           <h2>Encontros salvos</h2>
           <label>Carregar encontro
-            <select value={encounterId} disabled={busy} onChange={(event) => selectEncounter(event.target.value)}>
+            <select value={encounterId} disabled={busy || monsterStatus === "loading" || npcStatus === "loading"} onChange={(event) => selectEncounter(event.target.value)}>
               <option value="">Novo encontro</option>
               {encounters.filter((encounter) => !adventures.some((adventure) => adventure.id === encounter.adventure_id)).map((encounter) => (
                 <option key={encounter.id} value={encounter.id}>{encounter.name}</option>
@@ -457,6 +490,7 @@ export default function EncounterPage({ databaseStatus, statusText }) {
           {allies.map((ally) => {
             const cardKey = `${generation}-${ally.key}`;
             const panelId = spellPanelId(cardKey);
+            const npc = npcs.find((item) => item.id === ally.id);
             return (
               <div className="encounter-enemy" key={cardKey}>
                 <div className="encounter-row">
@@ -471,6 +505,8 @@ export default function EncounterPage({ databaseStatus, statusText }) {
                   <button className="icon-round" type="button" aria-label={`Remover aliado ${ally.name}`}
                     onClick={() => setAllies((current) => current.filter((item) => item.key !== ally.key))}><span aria-hidden="true">×</span></button>
                 </div>
+                {npcStatus === "ready" && !npc && <p>Cadastro deste NPC não está mais disponível.</p>}
+                <MonsterReference monsterId={npc?.monster_id} monsters={monsters} status={monsterStatus} />
                 <div id={panelId} hidden={!openSpells[cardKey]}>
                   <EncounterNpcSpells npcId={ally.id} quantity="1" participant="aliado"
                     usedSlots={ally.usedSlots} onUsedSlotsChange={(slots, persist) => updateAlly(ally.key, "usedSlots", slots, persist)}
@@ -488,11 +524,13 @@ export default function EncounterPage({ databaseStatus, statusText }) {
 
         <section className="encounter-panel">
           <h2>Inimigos</h2>
-          <p>O XP pode ser ajustado para esta simulação, sem alterar o cadastro.</p>
+          <p>O XP pode ser ajustado nesta simulação. Ao carregar o encontro, ele volta ao valor atual do cadastro.</p>
           {!enemies.length && <p>Adicione monstros ou NPCs inimigos.</p>}
           {enemies.map((enemy) => {
             const cardKey = `${generation}-${enemy.key}`;
             const panelId = spellPanelId(cardKey);
+            const monster = enemy.kind === "Monstro" ? monsters.find((item) => item.id === enemy.id) : null;
+            const npc = enemy.kind === "NPC" ? npcs.find((item) => item.id === enemy.id) : null;
             return (
               <div className="encounter-enemy" key={cardKey}>
                 <div className="encounter-row">
@@ -512,8 +550,14 @@ export default function EncounterPage({ databaseStatus, statusText }) {
                     onClick={() => setEnemies((current) => current.filter((item) => item.key !== enemy.key))}><span aria-hidden="true">×</span></button>
                 </div>
                 {enemy.kind === "Monstro" && (
-                  <p>Livro: PT {enemy.pagePt ?? "não informado"} · EN {enemy.pageEn ?? "não informado"}</p>
+                  monster ? (
+                    <p>ND {formatCr(monster.cr)} · Livro: PT {monster.page_pt ?? "não informado"} · EN {monster.page_en ?? "não informado"}</p>
+                  ) : (
+                    <p>{monsterStatus === "ready" ? "Monstro indisponível no bestiário. " : ""}Livro: PT {enemy.pagePt ?? "não informado"} · EN {enemy.pageEn ?? "não informado"}</p>
+                  )
                 )}
+                {enemy.kind === "NPC" && npcStatus === "ready" && !npc && <p>Cadastro deste NPC não está mais disponível.</p>}
+                {enemy.kind === "NPC" && <MonsterReference monsterId={npc?.monster_id} monsters={monsters} status={monsterStatus} />}
                 <label className="encounter-checkbox">
                   <input type="checkbox" checked={enemy.countForMultiplier}
                     onChange={(event) => updateEnemy(enemy.key, "countForMultiplier", event.target.checked)} />

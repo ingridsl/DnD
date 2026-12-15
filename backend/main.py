@@ -76,8 +76,10 @@ def list_spells() -> dict[str, object]:
             raise ValueError("A lista de feitiços recebida está incompleta.")
         spells = [
             {
+                "id": spell["slug"],
                 "name": spell["name"],
                 "level": spell["level"],
+                "level_number": spell["level_int"],
                 "school": spell["school"],
                 "range": spell["range"],
                 "casting_time": spell["casting_time"],
@@ -622,6 +624,27 @@ class NpcClassSheet(BaseModel):
         return values
 
 
+class NpcManualSpell(BaseModel):
+    id: str = Field(min_length=1, max_length=100)
+    name: str = Field(min_length=1, max_length=200)
+    level: int = Field(ge=0, le=9)
+
+
+class NpcManualSpellcasting(BaseModel):
+    spells: list[NpcManualSpell] = Field(default_factory=list, max_length=500)
+    slots_maximum: list[int] = Field(min_length=9, max_length=9)
+    slots_remaining: list[int] = Field(min_length=9, max_length=9)
+
+    @model_validator(mode="after")
+    def validate_spellcasting(self):
+        if len({spell.id for spell in self.spells}) != len(self.spells):
+            raise ValueError("As magias não podem estar duplicadas.")
+        if any(maximum < 0 or maximum > 99 or remaining < 0 or remaining > maximum
+               for maximum, remaining in zip(self.slots_maximum, self.slots_remaining)):
+            raise ValueError("Os espaços restantes devem estar entre zero e o máximo de cada círculo.")
+        return self
+
+
 class NpcSheetCreate(BaseModel):
     name: str = Field(min_length=1, max_length=100)
     role: str = Field(default="", max_length=100)
@@ -633,6 +656,7 @@ class NpcSheetCreate(BaseModel):
     base_type: Literal["custom", "monster", "class"] = "custom"
     monster_id: int | None = Field(default=None, gt=0)
     class_sheet: NpcClassSheet | None = None
+    manual_spellcasting: NpcManualSpellcasting | None = None
 
     @model_validator(mode="after")
     def validate_base(self):
@@ -640,6 +664,8 @@ class NpcSheetCreate(BaseModel):
             raise ValueError("Informe uma classe apenas para fichas baseadas em classe.")
         if self.base_type != "monster" and self.monster_id is not None:
             raise ValueError("O monstro só pode ser informado para fichas do bestiário.")
+        if self.base_type != "monster" and self.manual_spellcasting is not None:
+            raise ValueError("Magias manuais são apenas para fichas baseadas em monstros.")
         return self
 
 
@@ -757,6 +783,21 @@ def initialize_npc_sheets(cursor) -> None:
     )
 
 
+def npc_sheet_metadata(sheet_data: str | None, npc_id: int) -> dict[str, object]:
+    if not sheet_data:
+        return {"base_type": "custom", "monster_id": None, "class_sheet": None}
+    try:
+        metadata = json.loads(sheet_data)
+        if not isinstance(metadata, dict):
+            raise ValueError("Metadados da ficha não são um objeto.")
+        return metadata
+    except (json.JSONDecodeError, TypeError, ValueError) as error:
+        logger.exception("Metadados inválidos na ficha de NPC %s", npc_id)
+        raise HTTPException(
+            status_code=503, detail="Os dados desta ficha de NPC estão inválidos."
+        ) from error
+
+
 @app.get("/api/npcs")
 def list_npc_sheets() -> dict[str, list[dict[str, object]]]:
     try:
@@ -764,18 +805,23 @@ def list_npc_sheets() -> dict[str, list[dict[str, object]]]:
             cursor = connection.cursor()
             cursor.execute(
                 "SELECT OBJECT_ID(N'dbo.NpcSheets', N'U'), "
-                "COL_LENGTH(N'dbo.NpcSheets', N'Experience')"
+                "COL_LENGTH(N'dbo.NpcSheets', N'Experience'), "
+                "COL_LENGTH(N'dbo.NpcSheets', N'SheetData')"
             )
-            table_id, experience_column = cursor.fetchone()
+            table_id, experience_column, sheet_data_column = cursor.fetchone()
             if table_id is None:
                 return {"results": []}
             xp_column = "Experience" if experience_column is not None else "NULL AS Experience"
+            sheet_column = "SheetData" if sheet_data_column is not None else "NULL AS SheetData"
             cursor.execute(
-                f"SELECT NpcId, Name, {xp_column} FROM dbo.NpcSheets ORDER BY Name, NpcId"
+                f"SELECT NpcId, Name, {xp_column}, {sheet_column} FROM dbo.NpcSheets ORDER BY Name, NpcId"
             )
             return {
                 "results": [
-                    {"id": row.NpcId, "name": row.Name, "xp": row.Experience}
+                    {
+                        "id": row.NpcId, "name": row.Name, "xp": row.Experience,
+                        "monster_id": npc_sheet_metadata(row.SheetData, row.NpcId).get("monster_id"),
+                    }
                     for row in cursor.fetchall()
                 ]
             }
@@ -797,6 +843,7 @@ def create_npc_sheet(sheet: NpcSheetCreate) -> dict[str, int | str]:
     sheet_data = json.dumps({
         "base_type": sheet.base_type, "monster_id": sheet.monster_id,
         "class_sheet": sheet.class_sheet.model_dump() if sheet.class_sheet else None,
+        "manual_spellcasting": sheet.manual_spellcasting.model_dump() if sheet.manual_spellcasting else None,
     })
 
     try:
@@ -856,18 +903,7 @@ def get_npc_sheet(npc_id: int) -> dict[str, object]:
             row = cursor.fetchone()
             if row is None:
                 raise HTTPException(status_code=404, detail="Ficha de NPC não encontrada.")
-            if row.SheetData:
-                try:
-                    metadata = json.loads(row.SheetData)
-                    if not isinstance(metadata, dict):
-                        raise ValueError("Metadados da ficha não são um objeto.")
-                except (json.JSONDecodeError, TypeError, ValueError) as error:
-                    logger.exception("Metadados inválidos na ficha de NPC %s", npc_id)
-                    raise HTTPException(
-                        status_code=503, detail="Os dados de classe desta ficha estão inválidos."
-                    ) from error
-            else:
-                metadata = {"base_type": "custom", "monster_id": None, "class_sheet": None}
+            metadata = npc_sheet_metadata(row.SheetData, npc_id)
             return {
                 "id": row.NpcId, "name": row.Name, "role": row.Role or "",
                 "location": row.Location or "", "armor_class": row.ArmorClass,
@@ -889,6 +925,7 @@ def update_npc_sheet(npc_id: int, sheet: NpcSheetCreate) -> dict[str, int | str]
     sheet_data = json.dumps({
         "base_type": sheet.base_type, "monster_id": sheet.monster_id,
         "class_sheet": sheet.class_sheet.model_dump() if sheet.class_sheet else None,
+        "manual_spellcasting": sheet.manual_spellcasting.model_dump() if sheet.manual_spellcasting else None,
     })
     try:
         with pyodbc.connect(get_connection_string(), timeout=5) as connection:

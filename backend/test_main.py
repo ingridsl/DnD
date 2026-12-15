@@ -73,6 +73,7 @@ class ExternalCatalogTests(unittest.TestCase):
                 "slug": "acid-arrow",
                 "name": "Acid Arrow",
                 "level": "2nd-level",
+                "level_int": 2,
                 "school": "Evocation",
                 "range": "90 feet",
                 "casting_time": "1 action",
@@ -86,6 +87,8 @@ class ExternalCatalogTests(unittest.TestCase):
 
         self.assertEqual(result["total"], 1)
         self.assertEqual(result["results"][0]["name"], "Acid Arrow")
+        self.assertEqual(result["results"][0]["id"], "acid-arrow")
+        self.assertEqual(result["results"][0]["level_number"], 2)
         self.assertEqual(
             result["results"][0]["url"],
             "https://open5e.com/spells/srd_acid-arrow",
@@ -327,21 +330,21 @@ class NpcListingTests(unittest.TestCase):
     @patch.object(main.pyodbc, "connect")
     def test_lists_npcs_with_xp_and_preserves_missing_values(self, connect, _connection_string):
         cursor = connect.return_value.__enter__.return_value.cursor.return_value
-        cursor.fetchone.return_value = (1, 4)
+        cursor.fetchone.return_value = (1, 4, 4)
         cursor.fetchall.return_value = [
-            MagicMock(NpcId=1, Name="Aliado", Experience=None),
-            MagicMock(NpcId=2, Name="Inimigo", Experience=0),
+            MagicMock(NpcId=1, Name="Aliado", Experience=None, SheetData=None),
+            MagicMock(NpcId=2, Name="Inimigo", Experience=0, SheetData='{"base_type":"monster","monster_id":42}'),
         ]
         self.assertEqual(main.list_npc_sheets(), {"results": [
-            {"id": 1, "name": "Aliado", "xp": None},
-            {"id": 2, "name": "Inimigo", "xp": 0},
+            {"id": 1, "name": "Aliado", "xp": None, "monster_id": None},
+            {"id": 2, "name": "Inimigo", "xp": 0, "monster_id": 42},
         ]})
 
     @patch.object(main, "get_connection_string", return_value="connection")
     @patch.object(main.pyodbc, "connect")
     def test_empty_database_has_no_npcs(self, connect, _connection_string):
         cursor = connect.return_value.__enter__.return_value.cursor.return_value
-        cursor.fetchone.return_value = (None, None)
+        cursor.fetchone.return_value = (None, None, None)
         self.assertEqual(main.list_npc_sheets(), {"results": []})
         self.assertEqual(cursor.execute.call_count, 1)
 
@@ -349,10 +352,21 @@ class NpcListingTests(unittest.TestCase):
     @patch.object(main.pyodbc, "connect")
     def test_old_table_without_xp_returns_null_without_migration(self, connect, _connection_string):
         cursor = connect.return_value.__enter__.return_value.cursor.return_value
-        cursor.fetchone.return_value = (1, None)
-        cursor.fetchall.return_value = [MagicMock(NpcId=3, Name="Antigo", Experience=None)]
+        cursor.fetchone.return_value = (1, None, None)
+        cursor.fetchall.return_value = [MagicMock(NpcId=3, Name="Antigo", Experience=None, SheetData=None)]
         self.assertEqual(main.list_npc_sheets()["results"][0]["xp"], None)
         self.assertIn("NULL AS Experience", cursor.execute.call_args.args[0])
+        self.assertIn("NULL AS SheetData", cursor.execute.call_args.args[0])
+
+    @patch.object(main, "get_connection_string", return_value="connection")
+    @patch.object(main.pyodbc, "connect")
+    def test_invalid_npc_metadata_is_reported(self, connect, _connection_string):
+        cursor = connect.return_value.__enter__.return_value.cursor.return_value
+        cursor.fetchone.return_value = (1, 1, 1)
+        cursor.fetchall.return_value = [MagicMock(NpcId=3, Name="Inválido", Experience=1, SheetData="{")]
+        with self.assertRaises(HTTPException) as raised:
+            main.list_npc_sheets()
+        self.assertEqual(raised.exception.status_code, 503)
 
     @patch.object(main, "get_connection_string", side_effect=RuntimeError("configuração ausente"))
     def test_database_error_is_reported(self, _connection_string):
@@ -404,6 +418,7 @@ class NpcEditingTests(unittest.TestCase):
         self.assertEqual(params[:7], ("Novo", "Guarda", None, None, None, 0, None))
         self.assertEqual(json.loads(params[7]), {
             "base_type": "custom", "monster_id": None, "class_sheet": None,
+            "manual_spellcasting": None,
         })
         self.assertEqual(params[8], 3)
         connection.commit.assert_called_once()
@@ -451,6 +466,47 @@ class NpcClassTests(unittest.TestCase):
     def test_old_class_sheet_without_race_is_still_valid(self):
         sheet = main.NpcClassSheet.model_validate({"character_class": "wizard", "level": 1})
         self.assertEqual(sheet.race, "")
+
+    @patch.object(main, "get_connection_string", return_value="connection")
+    @patch.object(main.pyodbc, "connect")
+    def test_monster_manual_spellcasting_round_trip(self, connect, _connection_string):
+        cursor = connect.return_value.__enter__.return_value.cursor.return_value
+        cursor.fetchone.return_value = (7,)
+        manual = {
+            "spells": [{"id": "acid-splash", "name": "Acid Splash", "level": 0}],
+            "slots_maximum": [2] + [0] * 8,
+            "slots_remaining": [1] + [0] * 8,
+        }
+        main.create_npc_sheet(main.NpcSheetCreate(
+            name="NPC", base_type="monster", monster_id=4, manual_spellcasting=manual,
+        ))
+        metadata = cursor.execute.call_args.args[1][-1]
+        cursor.fetchone.side_effect = [
+            (1, 1, 1),
+            MagicMock(
+                NpcId=7, Name="NPC", Role=None, Location=None, ArmorClass=None,
+                HitPoints=None, Experience=None, Notes=None, SheetData=metadata,
+            ),
+        ]
+        result = main.get_npc_sheet(7)
+        self.assertEqual(result["monster_id"], 4)
+        self.assertEqual(result["manual_spellcasting"], manual)
+
+    def test_manual_spellcasting_rejects_bad_slots_duplicates_and_nonmonster_base(self):
+        manual = {
+            "spells": [{"id": "light", "name": "Light", "level": 0}],
+            "slots_maximum": [1] + [0] * 8,
+            "slots_remaining": [2] + [0] * 8,
+        }
+        with self.assertRaises(ValidationError):
+            main.NpcSheetCreate(name="NPC", base_type="monster", monster_id=1, manual_spellcasting=manual)
+        manual["slots_remaining"][0] = 1
+        manual["spells"].append(manual["spells"][0])
+        with self.assertRaises(ValidationError):
+            main.NpcSheetCreate(name="NPC", base_type="monster", monster_id=1, manual_spellcasting=manual)
+        manual["spells"].pop()
+        with self.assertRaises(ValidationError):
+            main.NpcSheetCreate(name="NPC", base_type="custom", manual_spellcasting=manual)
 
     @patch.object(main, "_get_external_json")
     def test_non_casting_class_does_not_fetch_spell_catalog(self, get_external_json):

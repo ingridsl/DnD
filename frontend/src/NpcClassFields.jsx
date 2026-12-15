@@ -18,7 +18,7 @@ export function newClassSheet(characterClass = "", level = 1) {
   };
 }
 
-function SpellPicker({ title, spells, selected, onChange, limit, bardSecrets = false }) {
+export function SpellPicker({ title, spells, selected, onChange, limit, bardSecrets = false }) {
   const [query, setQuery] = useState("");
   const missing = selected.filter((id) => !spells.some((spell) => spell.id === id))
     .map((id) => ({ id, name: `${id} (indisponível no catálogo)`, level: null, class_spell: true }));

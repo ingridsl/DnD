@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { availableSpells, initialUsedSlots } from "./encounterSpells.js";
+import { availableSpells, initialUsedSlots, manualSpellRules } from "./encounterSpells.js";
 
 async function loadJson(url, signal) {
   const response = await fetch(url, { signal });
@@ -31,16 +31,23 @@ export default function EncounterNpcSpells({ npcId, quantity, participant = "ini
     async function load() {
       try {
         const npc = await loadJson(`/api/npcs/${npcId}`, controller.signal);
-        if (!npc.class_sheet) {
+        if (!npc.class_sheet && !npc.manual_spellcasting) {
           if (!controller.signal.aborted) setData({ sheet: null });
           return;
         }
-        const sheet = npc.class_sheet;
-        if (!controller.signal.aborted) onClassLevelRef.current?.(sheet.level);
-        const rules = await loadJson(
-          `/api/classes/${sheet.character_class}/levels/${sheet.level}`,
-          controller.signal,
-        );
+        const manual = Boolean(npc.manual_spellcasting);
+        let sheet;
+        let rules;
+        if (manual) {
+          ({ sheet, rules } = manualSpellRules(npc.manual_spellcasting));
+        } else {
+          sheet = npc.class_sheet;
+          if (!controller.signal.aborted) onClassLevelRef.current?.(sheet.level);
+          rules = await loadJson(
+            `/api/classes/${sheet.character_class}/levels/${sheet.level}`,
+            controller.signal,
+          );
+        }
         if (controller.signal.aborted) return;
         if (!slotsRef.current.usedSlots.default) {
           const maximums = Array.from({ length: 9 }, (_, i) => rules.spellcasting[`spell_slots_level_${i + 1}`] ?? 0);
@@ -49,7 +56,8 @@ export default function EncounterNpcSpells({ npcId, quantity, participant = "ini
             default: initialUsedSlots(maximums, sheet.slots_remaining),
           });
         }
-        setData({ sheet, rules });
+        setData({ sheet, rules, manual });
+        if (manual) return;
         if (![...sheet.cantrips, ...sheet.known_spells, ...sheet.prepared_spells, ...sheet.arcanum].length) return;
         try {
           const spells = await loadJson("/api/spells", controller.signal);
@@ -79,9 +87,9 @@ export default function EncounterNpcSpells({ npcId, quantity, participant = "ini
     </div>
   );
   if (!data) return <p role="status">Carregando magias do NPC...</p>;
-  if (!data.sheet) return <p>Esta ficha não possui magias de classe cadastradas.</p>;
+  if (!data.sheet) return <p>Esta ficha não possui magias cadastradas.</p>;
 
-  const { sheet, rules } = data;
+  const { sheet, rules, manual } = data;
   const spells = availableSpells(sheet, rules);
   const maximums = Array.from({ length: 9 }, (_, i) => rules.spellcasting[`spell_slots_level_${i + 1}`] ?? 0);
   const validQuantity = Number.isSafeInteger(Number(quantity)) && Number(quantity) > 0;
@@ -108,11 +116,13 @@ export default function EncounterNpcSpells({ npcId, quantity, participant = "ini
             <tr key={rowIndex}>
               {row.map((spell) => {
                 const reference = catalog?.find((item) => item.name.toLowerCase() === spell.name.toLowerCase());
-                const url = reference?.url || `https://www.dnd5eapi.co/api/2014/spells/${encodeURIComponent(spell.id)}`;
+                const url = manual
+                  ? `https://open5e.com/spells/srd_${encodeURIComponent(spell.id)}`
+                  : reference?.url || `https://www.dnd5eapi.co/api/2014/spells/${encodeURIComponent(spell.id)}`;
                 return (
                   <td key={spell.id}>
                     <a href={url} target="_blank" rel="noreferrer">{spell.name}</a>
-                    {!reference && " (dados da D&D 5e API)"}
+                    {!manual && !reference && " (dados da D&D 5e API)"}
                     {sheet.arcanum.includes(spell.id) && " · arcano místico"}
                   </td>
                 );
@@ -130,7 +140,7 @@ export default function EncounterNpcSpells({ npcId, quantity, participant = "ini
       <h3>Magias disponíveis</h3>
       {spells.length === 0 && <p>Nenhuma magia disponível cadastrada nesta ficha.</p>}
       {catalogError && <p className="error-message" role="alert">Não foi possível carregar os links do catálogo. Os links abrem os dados da D&amp;D 5e API.</p>}
-      {spells.length > 0 && !catalog && !catalogError && <p role="status">Carregando links das magias...</p>}
+      {!manual && spells.length > 0 && !catalog && !catalogError && <p role="status">Carregando links das magias...</p>}
       {spells.some((spell) => spell.level === 0) && (
         <section aria-label="Truques">
           <h3>Truques</h3>

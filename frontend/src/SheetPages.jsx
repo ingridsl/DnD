@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import Navigation from "./Navigation.jsx";
 import NpcClassFields, { newClassSheet } from "./NpcClassFields.jsx";
+import NpcManualSpells, { newManualSpellcasting } from "./NpcManualSpells.jsx";
 
 const sheetPages = {
   create: {
@@ -131,6 +132,7 @@ function NpcSheetForm() {
   const [baseType, setBaseType] = useState("custom");
   const [monsterId, setMonsterId] = useState(null);
   const [classSheet, setClassSheet] = useState(newClassSheet);
+  const [manualSpellcasting, setManualSpellcasting] = useState(null);
   const [classReady, setClassReady] = useState(false);
   const [monsterGroups, setMonsterGroups] = useState([]);
   const [selectedMonster, setSelectedMonster] = useState(null);
@@ -219,6 +221,7 @@ function NpcSheetForm() {
       setBaseType("custom");
       setMonsterId(null);
       setClassSheet(newClassSheet());
+      setManualSpellcasting(null);
       setClassReady(false);
       return;
     }
@@ -234,6 +237,7 @@ function NpcSheetForm() {
       setBaseType(result.base_type ?? "custom");
       setMonsterId(result.monster_id ?? null);
       setClassSheet(result.class_sheet ?? newClassSheet());
+      setManualSpellcasting(result.manual_spellcasting ?? null);
       setClassReady(false);
       setSelectedNpc(id);
     } catch (requestError) {
@@ -286,6 +290,7 @@ function NpcSheetForm() {
           base_type: baseType,
           monster_id: baseType === "monster" ? monsterId : null,
           class_sheet: baseType === "class" ? classSheet : null,
+          manual_spellcasting: baseType === "monster" ? manualSpellcasting : null,
         }),
       });
       const result = await response.json();
@@ -300,6 +305,7 @@ function NpcSheetForm() {
         setBaseType("custom");
         setMonsterId(null);
         setClassSheet(newClassSheet());
+        setManualSpellcasting(null);
         setClassReady(false);
       }
       setSavedName(result.name);
@@ -326,12 +332,14 @@ function NpcSheetForm() {
           Base da ficha
           <select value={baseType} onChange={(event) => {
             const next = event.target.value;
-            if (next !== baseType && baseType === "class" && classSheet.character_class &&
+            if (next !== baseType && ((baseType === "class" && classSheet.character_class) ||
+                (baseType === "monster" && manualSpellcasting)) &&
                 !window.confirm("Trocar a base apagará os dados de classe e magia desta ficha. Continuar?")) return;
             setBaseType(next);
             setMonsterId(null);
             setSelectedMonster(null);
             setClassSheet(newClassSheet());
+            setManualSpellcasting(null);
             setClassReady(false);
           }}>
             <option value="custom">Ficha manual</option>
@@ -348,6 +356,18 @@ function NpcSheetForm() {
         {baseType === "monster" && monsterId != null && !selectedMonster &&
           !monsterGroups.some(([, monsters]) => monsters.some((monster) => monster.id === monsterId)) &&
           <p className="npc-form-wide">Monstro associado: #{monsterId}</p>}
+        {baseType === "monster" && (
+          <label className="npc-manual-toggle npc-form-wide">
+            <input type="checkbox" checked={manualSpellcasting !== null} onChange={(event) => {
+              if (!event.target.checked && manualSpellcasting &&
+                  (manualSpellcasting.spells.length > 0 || manualSpellcasting.slots_maximum.some((count) => count > 0)) &&
+                  !window.confirm("Remover as magias e os espaços configurados para este NPC?")) return;
+              setManualSpellcasting(event.target.checked ? newManualSpellcasting() : null);
+            }} />
+            Adicionar magias e espaços de magia manualmente
+          </label>
+        )}
+        {baseType === "monster" && manualSpellcasting && <NpcManualSpells value={manualSpellcasting} onChange={setManualSpellcasting} />}
         {baseType === "class" && <NpcClassFields sheet={classSheet} onChange={setClassSheet} onReady={setClassReady} />}
         <label>
           Nome do NPC (obrigatório)

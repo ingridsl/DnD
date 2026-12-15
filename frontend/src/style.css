@@ -1549,6 +1549,25 @@ footer {
   flex: none;
 }
 
+.npc-form label.npc-manual-toggle {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.npc-form .npc-manual-toggle input {
+  width: 1rem;
+  padding: 0;
+  border-radius: 50%;
+  flex: none;
+}
+
+.npc-manual-slot-row {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
 .monster-picker {
   position: relative;
   display: grid;
