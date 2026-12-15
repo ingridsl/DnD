@@ -76,7 +76,7 @@ Em `/fichas/partida`, informe a quantidade de jogadores e o nível compartilhado
 
 Monstros exibem as páginas cadastradas em português e inglês. NPCs aliados ou inimigos com ficha de classe mostram truques e magias por círculo, com links para as referências e espaços de magia para marcar. Os espaços começam com os valores restantes da ficha e são independentes para cada NPC. Nomeie e salve o encontro para conservar seus participantes e espaços marcados; selecione-o em **Carregar encontro** para continuar a edição e salvar novamente. As alterações não modificam as fichas originais.
 
-Na mesma tela, cadastre ou edite aventuras com nome obrigatório e nível inicial recomendado e descrição opcionais. Escolha uma aventura em **Aventura do encontro** e salve o encontro para agrupá-lo; encontros existentes também podem ser associados, movidos ou deixados sem aventura. A lista de encontros salvos apresenta os encontros agrupados. O primeiro cadastro cria tabelas no banco e requer permissão para isso.
+Em `/aventuras`, cadastre ou edite aventuras com nome obrigatório e nível inicial recomendado e descrição opcionais. Selecione uma aventura para ver seus encontros, abri-los ou criar um novo encontro já vinculado a ela. Na tela de encontros, escolha uma aventura em **Aventura do encontro** e salve; encontros existentes também podem ser associados, movidos ou deixados sem aventura. A lista de encontros salvos apresenta os encontros agrupados. O primeiro cadastro cria tabelas no banco e requer permissão para isso.
 
 As magias e a progressão de cada NPC são consultadas novamente ao carregar o encontro, usando sua ficha atual.
 

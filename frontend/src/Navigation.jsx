@@ -31,8 +31,9 @@ export default function Navigation({ activePage }) {
         </div>
       </details>
       <details className="nav-dropdown">
-        <summary className={activePage === "encounter" ? "current" : undefined}>Aventura</summary>
+        <summary className={["encounter", "adventures"].includes(activePage) ? "current" : undefined}>Aventura</summary>
         <div className="nav-dropdown-menu">
+          <a href="/aventuras" aria-current={activePage === "adventures" ? "page" : undefined}>Aventuras</a>
           <a href="/fichas/criar">Criar NPC</a>
           <a href="/fichas/partida" aria-current={activePage === "encounter" ? "page" : undefined}>Encontro</a>
         </div>
