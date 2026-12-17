@@ -63,7 +63,7 @@ function MonsterPicker({ groups, status, selected, onSelect }) {
 
   return (
     <div
-      className="npc-form-wide monster-picker"
+      className="npc-row-1 npc-span-6 monster-picker"
       onBlur={(event) => {
         if (!event.currentTarget.contains(event.relatedTarget)) setOpen(false);
       }}
@@ -156,6 +156,11 @@ function NpcSheetForm() {
       if (!signal?.aborted) setNpcListError(requestError.message);
     }
   }
+
+  useEffect(() => {
+    const id = new URLSearchParams(window.location.search).get("id");
+    if (id) loadSheet(id);
+  }, []);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -320,15 +325,14 @@ function NpcSheetForm() {
   return (
     <form className="npc-form" onSubmit={saveSheet} ref={formRef}>
       <fieldset disabled={saving || loadingSheet}>
-        <label className="npc-form-wide">
+        <label className="npc-row-1 npc-span-3">
           Carregar ficha cadastrada
           <select value={selectedNpc} onChange={(event) => loadSheet(event.target.value)}>
             <option value="">Nova ficha</option>
             {npcs.map((npc) => <option key={npc.id} value={npc.id}>{npc.name} (#{npc.id})</option>)}
           </select>
         </label>
-        {npcListError && <p className="npc-form-wide error-message" role="alert">{npcListError}</p>}
-        <label className="npc-form-wide">
+        <label className="npc-row-1 npc-span-3">
           Base da ficha
           <select value={baseType} onChange={(event) => {
             const next = event.target.value;
@@ -347,6 +351,31 @@ function NpcSheetForm() {
             <option value="class">Classe de personagem</option>
           </select>
         </label>
+        {npcListError && <p className="npc-form-wide error-message" role="alert">{npcListError}</p>}
+        <label className="npc-row-2 npc-span-3">
+          Nome do NPC (obrigatório)
+          <input ref={nameInput} name="name" maxLength={100} required />
+        </label>
+        <label className="npc-row-2 npc-span-2">
+          Ocupação ou papel
+          <input name="role" maxLength={100} placeholder="Ex.: Guarda da vila" />
+        </label>
+        <label className="npc-row-2 npc-span-3">
+          Local
+          <input name="location" maxLength={100} placeholder="Ex.: Portão norte" />
+        </label>
+        <label className="npc-row-2 npc-span-1">
+          CA
+          <input ref={armorInput} name="armor_class" type="number" min={0} max={999} />
+        </label>
+        <label className="npc-row-2 npc-span-1">
+          PV
+          <input ref={hpInput} name="hit_points" type="number" min={0} max={99999} />
+        </label>
+        <label className="npc-row-2 npc-span-2">
+          XP ao matar o NPC
+          <input ref={xpInput} name="xp" type="number" min={0} max={2147483647} />
+        </label>
         {baseType === "monster" && <MonsterPicker
           groups={monsterGroups}
           status={catalogStatus}
@@ -364,38 +393,14 @@ function NpcSheetForm() {
                   !window.confirm("Remover as magias e os espaços configurados para este NPC?")) return;
               setManualSpellcasting(event.target.checked ? newManualSpellcasting() : null);
             }} />
-            Adicionar magias e espaços de magia manualmente
+            Adicionar truques, magias e espaços de magia manualmente
           </label>
         )}
         {baseType === "monster" && manualSpellcasting && <NpcManualSpells value={manualSpellcasting} onChange={setManualSpellcasting} />}
         {baseType === "class" && <NpcClassFields sheet={classSheet} onChange={setClassSheet} onReady={setClassReady} />}
-        <label>
-          Nome do NPC (obrigatório)
-          <input ref={nameInput} name="name" maxLength={100} required />
-        </label>
-        <label>
-          Ocupação ou papel
-          <input name="role" maxLength={100} placeholder="Ex.: Guarda da vila" />
-        </label>
-        <label className="npc-form-wide">
-          Local
-          <input name="location" maxLength={100} placeholder="Ex.: Port?o norte" />
-        </label>
-        <label>
-          Classe de armadura (CA)
-          <input ref={armorInput} name="armor_class" type="number" min={0} max={999} />
-        </label>
-        <label>
-          Pontos de vida (PV)
-          <input ref={hpInput} name="hit_points" type="number" min={0} max={99999} />
-        </label>
         <label className="npc-form-wide">
           Anotações
           <textarea name="notes" maxLength={2000} rows={4} placeholder="Personalidade, objetivos ou detalhes para lembrar em jogo" />
-        </label>
-        <label className="npc-form-wide">
-          XP ao matar o NPC
-          <input ref={xpInput} name="xp" type="number" min={0} max={2147483647} />
         </label>
         <button className="search-button" type="submit">
           {saving ? "Salvando..." : selectedNpc ? "Atualizar ficha" : "Salvar ficha"}

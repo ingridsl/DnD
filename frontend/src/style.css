@@ -683,6 +683,7 @@ input[type="checkbox"]:disabled {
 }
 
 .nd-help:hover .nd-tooltip,
+.nd-help:focus .nd-tooltip,
 .sortable-header:focus-visible .nd-tooltip {
   display: block;
 }
@@ -1016,6 +1017,22 @@ input[type="checkbox"]:disabled {
 .encounter-enemy {
   padding: 12px 0;
   border-top: 1px solid var(--line);
+}
+
+.encounter-enemies > :not(.encounter-enemy) {
+  grid-column: 1 / -1;
+}
+
+@media (min-width: 1000px) {
+  .encounter-enemies-panel {
+    grid-column: span 2;
+  }
+
+  .encounter-enemies {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    column-gap: 24px;
+  }
 }
 
 .encounter-checkbox {
@@ -1475,7 +1492,6 @@ footer {
 }
 
 .npc-form {
-  max-width: 720px;
   padding: clamp(16px, 3vw, 28px);
   border: 1px solid var(--line);
   background: rgb(181 137 255 / 3%);
@@ -1483,12 +1499,28 @@ footer {
 
 .npc-form fieldset {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-columns: repeat(12, minmax(0, 1fr));
   gap: 16px;
   min-width: 0;
   margin: 0;
   padding: 0;
   border: 0;
+}
+
+.npc-form fieldset > * {
+  grid-column: 1 / -1;
+  order: 3;
+}
+
+.npc-form fieldset > .npc-row-1 { order: 1; }
+.npc-form fieldset > .npc-row-2 { order: 2; }
+
+/* Larguras dos campos: cada npc-span-N ocupa N de 12 colunas (ex.: npc-span-1 = 1/12 da linha). */
+@media (min-width: 900px) {
+  .npc-form fieldset > .npc-span-1 { grid-column: span 1; }
+  .npc-form fieldset > .npc-span-2 { grid-column: span 2; }
+  .npc-form fieldset > .npc-span-3 { grid-column: span 3; }
+  .npc-form fieldset > .npc-span-6 { grid-column: span 6; }
 }
 
 .npc-form label {

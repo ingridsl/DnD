@@ -833,6 +833,108 @@ def list_npc_sheets() -> dict[str, list[dict[str, object]]]:
         ) from error
 
 
+def npc_adventures_by_id(cursor) -> dict[int, dict[int, dict[str, object]]]:
+    cursor.execute(
+        "SELECT OBJECT_ID(N'dbo.Encounters', N'U'), OBJECT_ID(N'dbo.EncounterAdventures', N'U'), "
+        "OBJECT_ID(N'dbo.Adventures', N'U')"
+    )
+    encounters_table, links_table, adventures_table = cursor.fetchone()
+    if encounters_table is None or links_table is None or adventures_table is None:
+        return {}
+    cursor.execute(
+        "SELECT encounters.EncounterData, adventures.AdventureId, adventures.Name "
+        "FROM dbo.Encounters AS encounters "
+        "JOIN dbo.EncounterAdventures AS links ON links.EncounterId = encounters.EncounterId "
+        "JOIN dbo.Adventures AS adventures ON adventures.AdventureId = links.AdventureId"
+    )
+    result: dict[int, dict[int, dict[str, object]]] = {}
+    for row in cursor.fetchall():
+        try:
+            data = json.loads(row.EncounterData)
+            sides: dict[int, set[str]] = {}
+            for item in data.get("allies", []):
+                if isinstance(item.get("id"), int):
+                    sides.setdefault(item["id"], set()).add("ally")
+            for item in data.get("enemies", []):
+                if item.get("kind") == "NPC" and isinstance(item.get("id"), int):
+                    sides.setdefault(item["id"], set()).add("enemy")
+        except (json.JSONDecodeError, TypeError, AttributeError):
+            logger.warning("Encontro com dados inválidos ignorado na listagem de NPCs.")
+            continue
+        for npc_id, found in sides.items():
+            entry = result.setdefault(npc_id, {}).setdefault(
+                row.AdventureId, {"name": row.Name, "sides": set()}
+            )
+            entry["sides"] |= found
+    return result
+
+
+@app.get("/api/npc-catalog")
+def npc_catalog() -> dict[str, list[dict[str, object]]]:
+    try:
+        with pyodbc.connect(get_connection_string(), timeout=5) as connection:
+            cursor = connection.cursor()
+            cursor.execute(
+                "SELECT OBJECT_ID(N'dbo.NpcSheets', N'U'), "
+                "COL_LENGTH(N'dbo.NpcSheets', N'Experience'), "
+                "COL_LENGTH(N'dbo.NpcSheets', N'SheetData')"
+            )
+            table_id, experience_column, sheet_data_column = cursor.fetchone()
+            if table_id is None:
+                return {"results": []}
+            xp_column = "Experience" if experience_column is not None else "NULL AS Experience"
+            sheet_column = "SheetData" if sheet_data_column is not None else "NULL AS SheetData"
+            cursor.execute(
+                f"SELECT NpcId, Name, ArmorClass, HitPoints, {xp_column}, {sheet_column} "
+                "FROM dbo.NpcSheets ORDER BY Name, NpcId"
+            )
+            rows = cursor.fetchall()
+            metadata = {row.NpcId: npc_sheet_metadata(row.SheetData, row.NpcId) for row in rows}
+            monster_ids = sorted({
+                item["monster_id"] for item in metadata.values()
+                if isinstance(item.get("monster_id"), int)
+            })
+            monster_names: dict[int, str] = {}
+            if monster_ids:
+                placeholders = ", ".join("?" for _ in monster_ids)
+                cursor.execute(
+                    f"SELECT MonsterId, NameEnglish, NamePortuguese FROM dbo.MonsterCatalog "
+                    f"WHERE MonsterId IN ({placeholders})", tuple(monster_ids),
+                )
+                monster_names = {
+                    monster.MonsterId: monster.NamePortuguese or monster.NameEnglish
+                    for monster in cursor.fetchall()
+                }
+            adventures = npc_adventures_by_id(cursor)
+            results = []
+            for row in rows:
+                item = metadata[row.NpcId]
+                class_sheet = item.get("class_sheet") if isinstance(item.get("class_sheet"), dict) else None
+                results.append({
+                    "id": row.NpcId, "name": row.Name, "xp": row.Experience,
+                    "armor_class": row.ArmorClass, "hit_points": row.HitPoints,
+                    "base_type": item.get("base_type") or "custom",
+                    "monster_id": item.get("monster_id"),
+                    "monster_name": monster_names.get(item.get("monster_id")),
+                    "character_class": class_sheet.get("character_class") if class_sheet else None,
+                    "class_level": class_sheet.get("level") if class_sheet else None,
+                    "adventures": [
+                        {"id": adventure_id, "name": entry["name"], "sides": sorted(entry["sides"])}
+                        for adventure_id, entry in sorted(
+                            adventures.get(row.NpcId, {}).items(),
+                            key=lambda pair: (pair[1]["name"], pair[0]),
+                        )
+                    ],
+                })
+            return {"results": results}
+    except (pyodbc.Error, RuntimeError) as error:
+        logger.exception("Falha ao consultar o catálogo de NPCs")
+        raise HTTPException(
+            status_code=503,
+            detail="Não foi possível consultar os NPCs cadastrados.",
+        ) from error
+
+
 @app.post("/api/npcs", status_code=201)
 def create_npc_sheet(sheet: NpcSheetCreate) -> dict[str, int | str]:
     name = sheet.name.strip()

@@ -49,6 +49,13 @@ export default function NpcManualSpells({ value, onChange }) {
     onChange({ ...value, slots_maximum: maximums, slots_remaining: remaining });
   }
 
+  function changeSpells(group, ids) {
+    const inGroup = (spell) => (spell.level === 0) === (group === 0);
+    const others = value.spells.filter((spell) => !inGroup(spell));
+    const chosen = ids.map((id) => options.find((spell) => spell.id === id)).filter(Boolean);
+    onChange({ ...value, spells: [...others, ...chosen] });
+  }
+
   return (
     <>
       <section className="npc-form-wide npc-slots" aria-label="Espaços de magia manuais">
@@ -74,8 +81,12 @@ export default function NpcManualSpells({ value, onChange }) {
       </section>
       {loading && <p className="npc-form-wide" role="status">Carregando magias...</p>}
       {error && <p className="npc-form-wide error-message" role="alert">{error} As magias já selecionadas foram mantidas.</p>}
-      <SpellPicker title="Magias do monstro" spells={options} selected={value.spells.map((spell) => spell.id)}
-        onChange={(ids) => onChange({ ...value, spells: ids.map((id) => options.find((spell) => spell.id === id)) })} />
+      <SpellPicker title="Truques do NPC" spells={options.filter((spell) => spell.level === 0)}
+        selected={value.spells.filter((spell) => spell.level === 0).map((spell) => spell.id)}
+        onChange={(ids) => changeSpells(0, ids)} />
+      <SpellPicker title="Magias do NPC" spells={options.filter((spell) => spell.level > 0)}
+        selected={value.spells.filter((spell) => spell.level > 0).map((spell) => spell.id)}
+        onChange={(ids) => changeSpells(1, ids)} />
     </>
   );
 }

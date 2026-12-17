@@ -522,10 +522,11 @@ export default function EncounterPage({ databaseStatus, statusText }) {
           {allies.length > 0 && <p>O nível equivalente é uma estimativa definida pelo mestre.</p>}
         </section>
 
-        <section className="encounter-panel">
+        <section className="encounter-panel encounter-enemies-panel">
           <h2>Inimigos</h2>
           <p>O XP pode ser ajustado nesta simulação. Ao carregar o encontro, ele volta ao valor atual do cadastro.</p>
           {!enemies.length && <p>Adicione monstros ou NPCs inimigos.</p>}
+          <div className="encounter-enemies">
           {enemies.map((enemy) => {
             const cardKey = `${generation}-${enemy.key}`;
             const panelId = spellPanelId(cardKey);
@@ -573,6 +574,7 @@ export default function EncounterPage({ databaseStatus, statusText }) {
               </div>
             );
           })}
+          </div>
           {enemies.length > 0 && <p>O mestre pode desmarcar inimigos muito mais fracos que não contribuam significativamente para a dificuldade. Seu XP permanece no total.</p>}
         </section>
 

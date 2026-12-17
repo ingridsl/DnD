@@ -7,6 +7,7 @@ import ReferenceCatalogPage from "./ReferenceCatalog.jsx";
 import SheetPage from "./SheetPages.jsx";
 import EncounterPage from "./Encounter.jsx";
 import AdventuresPage from "./Adventures.jsx";
+import NpcsPage from "./Npcs.jsx";
 import MonsterTypeChart from "./MonsterTypeChart.jsx";
 
 const availableTools = [
@@ -118,6 +119,9 @@ export default function App() {
   }
   if (window.location.pathname === "/fichas/partida") {
     return <EncounterPage databaseStatus={databaseStatus} statusText={statusText} />;
+  }
+  if (window.location.pathname === "/npcs") {
+    return <NpcsPage databaseStatus={databaseStatus} statusText={statusText} />;
   }
   if (window.location.pathname === "/aventuras") {
     return <AdventuresPage databaseStatus={databaseStatus} statusText={statusText} />;

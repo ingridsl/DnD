@@ -342,6 +342,26 @@ class NpcListingTests(unittest.TestCase):
 
     @patch.object(main, "get_connection_string", return_value="connection")
     @patch.object(main.pyodbc, "connect")
+    def test_catalog_includes_stats_base_and_adventures(self, connect, _connection_string):
+        cursor = connect.return_value.__enter__.return_value.cursor.return_value
+        cursor.fetchone.side_effect = [(1, 4, 4), (1, 1, 1)]
+        cursor.fetchall.side_effect = [
+            [MagicMock(NpcId=1, Name="Aliado", ArmorClass=12, HitPoints=9, Experience=None, SheetData=None),
+             MagicMock(NpcId=2, Name="Inimigo", ArmorClass=None, HitPoints=30, Experience=5,
+                       SheetData='{"base_type":"monster","monster_id":42}')],
+            [MagicMock(MonsterId=42, NameEnglish="Ogre", NamePortuguese=None)],
+            [MagicMock(EncounterData='{"allies":[{"id":1}],"enemies":[{"id":2,"kind":"NPC"},{"id":1,"kind":"Monstro"}]}',
+                       AdventureId=7, Name="Mina"),
+             MagicMock(EncounterData="{", AdventureId=8, Name="Inválida")],
+        ]
+        results = main.npc_catalog()["results"]
+        self.assertEqual(results[0]["adventures"], [{"id": 7, "name": "Mina", "sides": ["ally"]}])
+        self.assertEqual((results[0]["armor_class"], results[0]["hit_points"]), (12, 9))
+        self.assertEqual(results[1]["monster_name"], "Ogre")
+        self.assertEqual(results[1]["adventures"], [{"id": 7, "name": "Mina", "sides": ["enemy"]}])
+
+    @patch.object(main, "get_connection_string", return_value="connection")
+    @patch.object(main.pyodbc, "connect")
     def test_empty_database_has_no_npcs(self, connect, _connection_string):
         cursor = connect.return_value.__enter__.return_value.cursor.return_value
         cursor.fetchone.return_value = (None, None, None)

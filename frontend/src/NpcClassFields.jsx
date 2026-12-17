@@ -120,19 +120,19 @@ export default function NpcClassFields({ sheet, onChange, onReady }) {
 
   return (
     <>
-      <label className="npc-form-wide">
+      <label className="npc-row-1 npc-span-2">
         Raça
         <input maxLength={100} value={sheet.race ?? ""} onChange={(event) => update("race", event.target.value)}
           placeholder="Ex.: Elfo" />
       </label>
-      <label>
+      <label className="npc-row-1 npc-span-2">
         Classe
         <select required value={sheet.character_class} onChange={(event) => changeProgression(event.target.value, sheet.level)}>
           <option value="">Selecione uma classe</option>
           {classes.map(([value, name]) => <option value={value} key={value}>{name}</option>)}
         </select>
       </label>
-      <label>
+      <label className="npc-row-1 npc-span-2">
         Nível da classe
         <select value={sheet.level} onChange={(event) => changeProgression(sheet.character_class, Number(event.target.value))}>
           {Array.from({ length: 20 }, (_, i) => <option key={i + 1} value={i + 1}>{i + 1}</option>)}
