@@ -11,6 +11,13 @@ Aplicação inicial para apoiar o GM de Dungeons & Dragons. O frontend em React 
 
 > A configuração JDBC fornecida é específica de aplicações Java. Para o backend Python, esta aplicação usa `pyodbc` e o driver ODBC da Microsoft.
 
+## Uso diário (sem terminal)
+
+1. Uma vez, e sempre que quiser atualizar o programa com as últimas mudanças, execute `Atualizar Mesa do Mestre.bat`. Ele instala as dependências, compila o frontend e cria o atalho **Mesa do Mestre** (com ícone) na área de trabalho.
+2. No dia a dia, abra o atalho **Mesa do Mestre** (ou `Mesa do Mestre.bat`). Ele inicia a API, que também serve o frontend compilado, e abre `http://localhost:8002` como aplicativo. O SQL Server precisa estar em execução.
+
+O programa só muda quando você executa `Atualizar Mesa do Mestre.bat`. Para fechar, feche a janela do aplicativo e a janela minimizada "Mesa do Mestre - servidor". O ícone pode ser regenerado com `launcher\gerar-icone.ps1`.
+
 ## Configuração do backend
 
 No PowerShell:

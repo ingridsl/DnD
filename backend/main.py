@@ -14,6 +14,7 @@ import pyodbc
 from dotenv import load_dotenv
 from fastapi import FastAPI, HTTPException, Query
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field, field_validator, model_validator
 
 
@@ -1427,3 +1428,17 @@ def update_encounter(encounter_id: int, encounter: EncounterSave) -> dict[str, i
         logger.exception("Falha ao atualizar o encontro %s", encounter_id)
         raise _encounter_save_error(error, "atualizar") from error
     return {"id": encounter_id, "name": encounter.name, "adventure_id": encounter.adventure_id}
+
+
+FRONTEND_DIST = Path(__file__).resolve().parent.parent / "frontend" / "dist"
+
+if (FRONTEND_DIST / "index.html").is_file():
+    # Serve o frontend compilado; deve ficar depois de todas as rotas /api.
+    @app.get("/{path:path}", include_in_schema=False)
+    def serve_frontend(path: str) -> FileResponse:
+        if path == "api" or path.startswith("api/"):
+            raise HTTPException(status_code=404, detail="Recurso não encontrado.")
+        target = (FRONTEND_DIST / path).resolve()
+        if target.is_file() and FRONTEND_DIST in target.parents:
+            return FileResponse(target)
+        return FileResponse(FRONTEND_DIST / "index.html")
