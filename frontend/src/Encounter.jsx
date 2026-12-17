@@ -614,7 +614,6 @@ export default function EncounterPage({ databaseStatus, statusText }) {
                 <>
                   <p className="encounter-difficulty" data-difficulty={result.difficulty}>
                     <DifficultyFace difficulty={result.difficulty} />
-                    {result.difficulty}
                   </p>
                 </>
               )}

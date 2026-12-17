@@ -1106,7 +1106,7 @@ input[type="checkbox"]:disabled {
 }
 
 .encounter-floating {
-  width: min(230px, calc(100vw - 32px));
+  width: min(130px, calc(100vw - 32px));
   padding: 12px 14px;
   position: fixed;
   z-index: 15;
