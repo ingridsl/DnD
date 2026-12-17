@@ -351,6 +351,7 @@ function NpcSheetForm() {
             <option value="class">Classe de personagem</option>
           </select>
         </label>
+        {baseType === "custom" && <div className="npc-row-1 npc-span-6" aria-hidden="true" />}
         {npcListError && <p className="npc-form-wide error-message" role="alert">{npcListError}</p>}
         <label className="npc-row-2 npc-span-3">
           Nome do NPC (obrigatório)
